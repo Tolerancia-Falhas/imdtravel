@@ -1,0 +1,34 @@
+# IMDTravel
+
+Trabalho de Tolerância a Falhas. O IMDTravel orquestra a compra de passagens, consultando o AirlinesHub e o Exchange antes de vender o assento e creditar o bônus no Fidelity.
+
+Nesta etapa, o `docker-compose.hub.yml` executa os quatro serviços de referência fornecidos pelo professor. A implementação da equipe será feita em Python.
+
+## Rodar a referência no Windows
+
+Abra o Docker Desktop e aguarde o motor iniciar. Na pasta do repositório, execute no PowerShell:
+
+```powershell
+docker compose -f docker-compose.hub.yml up -d --wait
+docker compose -f docker-compose.hub.yml ps
+curl.exe -fsS http://localhost:8080/health
+```
+
+O `ps` deve mostrar os quatro containers como `healthy`, e o `/health` deve devolver `status: ok`.
+
+## Testar
+
+O script usa `bash`, `curl`, `jq` e Docker Compose. No Windows, abra o **Git Bash** na pasta do repositório. Se faltar `jq`, instale pelo PowerShell com `winget install --id jqlang.jq --exact` e reabra o Git Bash.
+
+```bash
+COMPOSE_FILE=docker-compose.hub.yml bash ./testes.sh
+COMPOSE_FILE=docker-compose.hub.yml bash ./testes.sh --com-falhas
+```
+
+O teste com falhas inclui os cenários normais e para temporariamente o Fidelity. A compra deve retornar HTTP `500`, consumir um assento e deixar `/sales` com a mesma quantidade de registros. A saída da execução no Windows está em [`tests/referencia-windows.txt`](tests/referencia-windows.txt).
+
+Para encerrar os containers e manter o volume de vendas:
+
+```powershell
+docker compose -f docker-compose.hub.yml down
+```
