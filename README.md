@@ -2,7 +2,25 @@
 
 Trabalho de Tolerância a Falhas. O IMDTravel orquestra a compra de passagens, consultando o AirlinesHub e o Exchange antes de vender o assento e creditar o bônus no Fidelity.
 
-Nesta etapa, o `docker-compose.hub.yml` executa os quatro serviços de referência fornecidos pelo professor. A implementação da equipe será feita em Python.
+O `docker-compose.hub.yml` executa os quatro serviços de referência fornecidos pelo professor. A implementação da equipe usa Python e FastAPI. O Requests será usado nas chamadas aos serviços externos.
+
+## Rodar a API Python no Windows
+
+Com Python 3.11 ou superior, execute no PowerShell, na pasta do repositório:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn imdtravel.main:app
+```
+
+Abra <http://127.0.0.1:8000/docs> para experimentar `POST /buyTicket`. Envie `flight`, `day` e `user` como texto. Uma entrada inválida recebe HTTP `400` com `{"error":"invalid-request"}`. Uma entrada válida recebe HTTP `501` até o fluxo de compra ser implementado.
+
+| Variável | Padrão |
+|---|---|
+| `AIRLINESHUB_URL` | `http://airlineshub:8080` |
+| `EXCHANGE_URL` | `http://exchange:8080` |
+| `FIDELITY_URL` | `http://fidelity:8080` |
 
 ## Rodar a referência no Windows
 
