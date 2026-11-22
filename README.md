@@ -21,6 +21,11 @@ Abra <http://127.0.0.1:8000/docs> para experimentar `POST /buyTicket`. Envie `fl
 | `AIRLINESHUB_URL` | `http://airlineshub:8080` |
 | `EXCHANGE_URL` | `http://exchange:8080` |
 | `FIDELITY_URL` | `http://fidelity:8080` |
+| `SALES_DIR` | `data` |
+
+O SQLite cria `data/sales.sqlite3` ao iniciar a API. `GET /health` consulta a tabela e retorna `200` com `status: ok` e `uptimeS` quando o banco está acessível. `GET /sales` retorna `[]` enquanto a tabela estiver vazia. A criação de vendas durante a compra entra na etapa 5.
+
+O progresso da implementação e os resultados dos testes estão no [relatório do projeto](tests/README.md).
 
 ## Rodar a referência no Windows
 
