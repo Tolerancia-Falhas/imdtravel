@@ -27,6 +27,23 @@ O SQLite cria `data/sales.sqlite3` ao iniciar a API. `GET /health` consulta a ta
 
 O progresso da implementação e os resultados dos testes estão no [relatório do projeto](tests/README.md).
 
+## Rodar a versão Python com Docker Compose
+
+No PowerShell, na pasta do repositório:
+
+```powershell
+docker compose up -d --build --wait
+docker compose ps
+curl.exe -fsS http://127.0.0.1:8080/health
+curl.exe -fsS http://127.0.0.1:8080/sales
+```
+
+Os quatro serviços devem aparecer como `healthy`. Apenas o IMDTravel publica uma porta no Windows. O SQLite fica no volume `sales-data`, montado em `/data`. `docker compose down` encerra os containers e preserva o volume.
+
+Se a referência já estiver usando a porta `8080`, defina `$env:IMDTRAVEL_HOST_PORT = '8082'` antes de subir a versão Python e troque a porta por `8082` nas URLs acima.
+
+Se uma rede com inspeção TLS impedir o download das dependências, forneça o certificado raiz confiável da rede como segredo de build `pip_ca` em um `docker-compose.override.yml` local.
+
 ## Rodar a referência no Windows
 
 Abra o Docker Desktop e aguarde o motor iniciar. Na pasta do repositório, execute no PowerShell:

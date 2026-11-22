@@ -1,0 +1,5 @@
+**
+!requirements.txt
+!imdtravel/
+!imdtravel/**
+**/__pycache__/
