@@ -1,10 +1,11 @@
+import json
 import sqlite3
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from time import monotonic
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 import requests
@@ -20,6 +21,25 @@ from .sales import Sale, SalesStore
 CENT = Decimal("0.01")
 
 configure_logging()
+
+
+def _dumps_decimal_json(value: Any) -> str:
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, dict):
+        items = ",".join(
+            f"{json.dumps(k, ensure_ascii=False)}:{_dumps_decimal_json(v)}"
+            for k, v in value.items()
+        )
+        return "{" + items + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(_dumps_decimal_json(item) for item in value) + "]"
+    return json.dumps(value, ensure_ascii=False)
+
+
+class DecimalJSONResponse(JSONResponse):
+    def render(self, content: Any) -> bytes:
+        return _dumps_decimal_json(content).encode("utf-8")
 
 
 class BuyTicketRequest(BaseModel):
@@ -161,13 +181,13 @@ async def invalid_request(_request: Request, _error: RequestValidationError) -> 
         400: {"model": ErrorResponse, "description": "Pedido inválido"},
         404: {"model": ErrorResponse, "description": "Voo ou dia não encontrado"},
         409: {"model": ErrorResponse, "description": "Assentos esgotados"},
-        "default": {"description": "Outro erro HTTP"},
+        500: {"description": "Falha em dependência ou erro interno"},
     },
 )
 def buy_ticket(
     purchase: BuyTicketRequest,
     request: Request,
-) -> BuyTicketResponse | JSONResponse:
+) -> JSONResponse:
     settings = request.app.state.settings
     correlation_id = request.state.correlation_id
 
@@ -271,7 +291,7 @@ def buy_ticket(
             error=record_error,
         )
 
-    return BuyTicketResponse(
+    ticket = BuyTicketResponse(
         transaction_id=transaction_id,
         flight=purchase.flight,
         day=purchase.day,
@@ -281,6 +301,10 @@ def buy_ticket(
         rate=rate,
         rate_as_of=rate_as_of,
         bonus=bonus,
+    )
+    return DecimalJSONResponse(
+        status_code=status.HTTP_201_CREATED,
+        content=ticket.model_dump(by_alias=True),
     )
 
 
