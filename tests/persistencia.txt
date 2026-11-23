@@ -1,0 +1,123 @@
+$ docker volume ls --filter name=sales-data
+DRIVER    VOLUME NAME
+local     imdtravel-python_sales-data
+
+$ docker inspect --format '{{slice .Id 0 12}} {{.State.StartedAt}} {{range .Mounts}}{{.Name}}:{{.Destination}}{{end}}' imdtravel-python-imdtravel-1
+4dd7e1b049fe 2026-11-23T21:05:03.144197462Z imdtravel-python_sales-data:/data
+
+$ curl -s http://localhost:8080/health
+{"status":"ok","uptimeS":18}
+$ curl -s http://localhost:8080/sales | jq length
+1
+
+$ curl -s http://localhost:8080/sales | jq -c --arg c "p9-1795467909" '.[] | select(.correlationId==$c)'
+{"correlationId":"p9-1795467909","transactionId":"0fdaf061-6cdd-4cd4-a859-2b1972ecf620","flight":"IMD200","day":"2026-12-03","user":"ana-p9","valueUSD":445.0,"valueBRL":2454.22,"ts":"2026-11-23T21:05:14.676911Z"}
+
+$ ANTES="$(curl -s http://localhost:8080/sales)"
+
+$ docker compose restart imdtravel
+ Container imdtravel-python-imdtravel-1  Restarting
+ Container imdtravel-python-imdtravel-1  Started
+
+$ until [ "$(docker inspect --format '{{.State.Health.Status}}' imdtravel-python-imdtravel-1)" = healthy ]; do sleep 1; done
+
+$ docker inspect --format '{{slice .Id 0 12}} {{.State.StartedAt}} {{range .Mounts}}{{.Name}}:{{.Destination}}{{end}}' imdtravel-python-imdtravel-1
+4dd7e1b049fe 2026-11-23T21:05:25.543799122Z imdtravel-python_sales-data:/data
+
+$ curl -s http://localhost:8080/health
+{"status":"ok","uptimeS":4}
+$ curl -s http://localhost:8080/sales | jq length
+1
+
+$ diff <(echo "$ANTES" | jq .) <(curl -s http://localhost:8080/sales | jq .) && echo "sem diferenças"
+sem diferenças
+
+$ docker compose up -d --no-deps --force-recreate --wait imdtravel
+ Container imdtravel-python-imdtravel-1  Recreate
+ Container imdtravel-python-imdtravel-1  Recreated
+ Container imdtravel-python-imdtravel-1  Starting
+ Container imdtravel-python-imdtravel-1  Started
+ Container imdtravel-python-imdtravel-1  Waiting
+ Container imdtravel-python-imdtravel-1  Healthy
+
+$ docker inspect --format '{{slice .Id 0 12}} {{.State.StartedAt}} {{range .Mounts}}{{.Name}}:{{.Destination}}{{end}}' imdtravel-python-imdtravel-1
+ddd3cfd904b8 2026-11-23T21:05:35.590965729Z imdtravel-python_sales-data:/data
+
+$ curl -s http://localhost:8080/health
+{"status":"ok","uptimeS":4}
+$ curl -s http://localhost:8080/sales | jq length
+1
+
+$ diff <(echo "$ANTES" | jq .) <(curl -s http://localhost:8080/sales | jq .) && echo "sem diferenças"
+sem diferenças
+
+$ docker compose down
+ Container imdtravel-python-imdtravel-1  Stopping
+ Container imdtravel-python-imdtravel-1  Stopped
+ Container imdtravel-python-imdtravel-1  Removing
+ Container imdtravel-python-imdtravel-1  Removed
+ Container imdtravel-python-fidelity-1  Stopping
+ Container imdtravel-python-airlineshub-1  Stopping
+ Container imdtravel-python-exchange-1  Stopping
+ Container imdtravel-python-fidelity-1  Stopped
+ Container imdtravel-python-fidelity-1  Removing
+ Container imdtravel-python-exchange-1  Stopped
+ Container imdtravel-python-exchange-1  Removing
+ Container imdtravel-python-airlineshub-1  Stopped
+ Container imdtravel-python-airlineshub-1  Removing
+ Container imdtravel-python-fidelity-1  Removed
+ Container imdtravel-python-exchange-1  Removed
+ Container imdtravel-python-airlineshub-1  Removed
+ Network imdtravel-python_imdtravel  Removing
+ Network imdtravel-python_imdtravel  Removed
+
+$ docker compose up -d --wait
+ Network imdtravel-python_imdtravel  Creating
+ Network imdtravel-python_imdtravel  Created
+ Container imdtravel-python-exchange-1  Creating
+ Container imdtravel-python-fidelity-1  Creating
+ Container imdtravel-python-airlineshub-1  Creating
+ Container imdtravel-python-airlineshub-1  Created
+ Container imdtravel-python-exchange-1  Created
+ Container imdtravel-python-fidelity-1  Created
+ Container imdtravel-python-imdtravel-1  Creating
+ Container imdtravel-python-imdtravel-1  Created
+ Container imdtravel-python-fidelity-1  Starting
+ Container imdtravel-python-airlineshub-1  Starting
+ Container imdtravel-python-exchange-1  Starting
+ Container imdtravel-python-fidelity-1  Started
+ Container imdtravel-python-airlineshub-1  Started
+ Container imdtravel-python-exchange-1  Started
+ Container imdtravel-python-airlineshub-1  Waiting
+ Container imdtravel-python-exchange-1  Waiting
+ Container imdtravel-python-fidelity-1  Waiting
+ Container imdtravel-python-airlineshub-1  Healthy
+ Container imdtravel-python-fidelity-1  Healthy
+ Container imdtravel-python-exchange-1  Healthy
+ Container imdtravel-python-imdtravel-1  Starting
+ Container imdtravel-python-imdtravel-1  Started
+ Container imdtravel-python-imdtravel-1  Waiting
+ Container imdtravel-python-airlineshub-1  Waiting
+ Container imdtravel-python-exchange-1  Waiting
+ Container imdtravel-python-fidelity-1  Waiting
+ Container imdtravel-python-airlineshub-1  Healthy
+ Container imdtravel-python-exchange-1  Healthy
+ Container imdtravel-python-fidelity-1  Healthy
+ Container imdtravel-python-imdtravel-1  Healthy
+
+$ docker inspect --format '{{slice .Id 0 12}} {{.State.StartedAt}} {{range .Mounts}}{{.Name}}:{{.Destination}}{{end}}' imdtravel-python-imdtravel-1
+3cb3623f99cb 2026-11-23T21:05:59.479002693Z imdtravel-python_sales-data:/data
+
+$ curl -s http://localhost:8080/health
+{"status":"ok","uptimeS":4}
+$ curl -s http://localhost:8080/sales | jq length
+1
+
+$ diff <(echo "$ANTES" | jq .) <(curl -s http://localhost:8080/sales | jq .) && echo "sem diferenças"
+sem diferenças
+
+$ curl -s http://localhost:8080/sales | jq -c --arg c "p9-1795467909" '.[] | select(.correlationId==$c)'
+{"correlationId":"p9-1795467909","transactionId":"0fdaf061-6cdd-4cd4-a859-2b1972ecf620","flight":"IMD200","day":"2026-12-03","user":"ana-p9","valueUSD":445.0,"valueBRL":2454.22,"ts":"2026-11-23T21:05:14.676911Z"}
+
+$ docker compose exec -T airlineshub curl -s "localhost:8080/flight?flight=IMD200&day=2026-12-03"
+{"flight":"IMD200","day":"2026-12-03","priceUSD":445.00,"seatsAvailable":20}

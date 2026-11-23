@@ -1,6 +1,6 @@
 # Relatório de implementação e testes do IMDTravel
 
-O IMDTravel coordena a compra de passagens usando AirlinesHub, Exchange e Fidelity. A Parte 1 mede como o sistema se comporta em condições normais e quando uma dependência falha. A execução de referência usa as quatro imagens do professor. A implementação da equipe usa Python, FastAPI e SQLite.
+O IMDTravel coordena a compra de passagens usando AirlinesHub, Exchange e Fidelity. A Parte 1 mede como o sistema se comporta em condições normais e quando uma dependência falha. A execução de referência usa as quatro imagens. A implementação da equipe usa Python, FastAPI e SQLite.
 
 ## Etapa 1 — Ambiente de referência
 
@@ -37,3 +37,19 @@ Com a API rodando na porta `8000`, estes comandos permitem conferir os dois endp
 curl.exe -i http://127.0.0.1:8000/health
 curl.exe -i http://127.0.0.1:8000/sales
 ```
+
+## Etapa 9 — Persistência e rastreabilidade
+
+Subimos o sistema do zero com `docker compose down -v` e `docker compose up -d --build --wait`. Seguimos o roteiro "Uma compra, do começo ao fim" do [TESTES.md](https://github.com/gibeonufrn/projeto-tolerancia/blob/main/TESTES.md) e compramos `IMD200` em `2026-12-03` com `X-Correlation-Id: p9-1795467909`. Os logs foram copiados antes de recriar os containers, porque um container novo começa sem o histórico do anterior. [Rastreabilidade](rastreabilidade.txt) · [Persistência](persistencia.txt)
+
+| Cenário | Resultado observado |
+|---|---|
+| Compra com cid fixo | Os quatro `/health` responderam `ok`. A compra retornou HTTP `201` em 831 ms, com o mesmo cid no cabeçalho. O estoque passou de 20 para 19, a venda apareceu em `/sales` e o Fidelity creditou 445 pontos com esse cid na entrada. |
+| Logs filtrados pelo cid | Seis linhas JSON do IMDTravel: `airlineshub.flight` (24 ms), `exchange.convert` (65 ms), `airlineshub.sell` (601 ms), `fidelity.bonus` (112 ms), `sales.record` (22 ms) e `http.request` com status `201` (831 ms). |
+| `docker compose restart imdtravel` | O container continuou o mesmo (`4dd7e1b049fe`) e o `uptimeS` voltou a 4. `/sales` manteve o registro, sem diferença em relação ao conteúdo anterior. |
+| `docker compose up -d --no-deps --force-recreate --wait imdtravel` | Um container novo (`ddd3cfd904b8`) montou o mesmo volume `imdtravel-python_sales-data` em `/data`. `/sales` continuou igual. |
+| `docker compose down` e `docker compose up -d --wait` | Os quatro containers foram removidos e criados de novo. `/sales` manteve a venda do cid, e o estoque de `IMD200` em `2026-12-03` voltou a 20, porque o AirlinesHub recria o catálogo a cada subida. |
+
+O último cenário confirmou o que o arquivo [EXECUCAO.md](https://github.com/gibeonufrn/projeto-tolerancia/blob/main/EXECUCAO.md#3-parar-o-sistema) descreve: estoque, taxa e pontos ficam em memória, e só o registro de vendas sobrevive, porque está no volume nomeado.
+
+As imagens `baseline` do AirlinesHub, do Exchange e do Fidelity só escrevem na saída padrão as mensagens de inicialização do Spring. `baseline` é a única tag publicada no Docker Hub, e a biblioteca comum dessas imagens se descreve como "/health, e depois log, correlação e injeção de falhas". Por isso o filtro pelo cid encontra zero linhas nesses três serviços. A compra pode ser seguida pelos logs do IMDTravel, que registram cada chamada com URL, status e duração, e pelo Fidelity, que guarda o cid em cada entrada de `/points`.

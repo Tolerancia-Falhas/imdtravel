@@ -1,0 +1,54 @@
+$ docker compose ps --format '{{.Service}} {{.Status}}'
+airlineshub Up 18 seconds (healthy)
+exchange Up 18 seconds (healthy)
+fidelity Up 18 seconds (healthy)
+imdtravel Up 6 seconds (healthy)
+
+$ curl -s http://localhost:8080/health
+{"status":"ok","uptimeS":5}
+$ docker compose exec -T airlineshub curl -s localhost:8080/health
+{"status":"ok","uptimeS":18}
+$ docker compose exec -T exchange curl -s localhost:8080/health
+{"status":"ok","uptimeS":19}
+$ docker compose exec -T fidelity curl -s localhost:8080/health
+{"status":"ok","uptimeS":20}
+$ docker compose exec -T airlineshub curl -s "localhost:8080/flight?flight=IMD200&day=2026-12-03"
+{"flight":"IMD200","day":"2026-12-03","priceUSD":445.00,"seatsAvailable":20}
+$ curl -s -i -H 'Content-Type: application/json' -H "X-Correlation-Id: p9-1795467909" -d '{"flight":"IMD200","day":"2026-12-03","user":"ana-p9"}' http://localhost:8080/buyTicket
+HTTP/1.1 201 Created
+date: Mon, 23 Nov 2026 21:05:13 GMT
+server: uvicorn
+content-length: 216
+content-type: application/json
+x-correlation-id: p9-1795467909
+
+{"transactionId":"0fdaf061-6cdd-4cd4-a859-2b1972ecf620","flight":"IMD200","day":"2026-12-03","user":"ana-p9","valueUSD":445.00,"valueBRL":2454.22,"rate":5.5151,"rateAsOf":"2026-11-23T21:05:07.769967906Z","bonus":445}
+$ docker compose exec -T airlineshub curl -s "localhost:8080/flight?flight=IMD200&day=2026-12-03"
+{"flight":"IMD200","day":"2026-12-03","priceUSD":445.00,"seatsAvailable":19}
+$ curl -s http://localhost:8080/sales | jq -c --arg c "p9-1795467909" '.[] | select(.correlationId==$c)'
+{"correlationId":"p9-1795467909","transactionId":"0fdaf061-6cdd-4cd4-a859-2b1972ecf620","flight":"IMD200","day":"2026-12-03","user":"ana-p9","valueUSD":445.0,"valueBRL":2454.22,"ts":"2026-11-23T21:05:14.676911Z"}
+
+$ docker compose exec -T fidelity curl -s "localhost:8080/points?user=ana-p9"
+{"user":"ana-p9","totalPoints":445,"entries":[{"bonus":445,"cid":"p9-1795467909","ts":"2026-11-23T21:05:14.663404664Z"}]}
+$ docker compose logs --no-log-prefix | grep "p9-1795467909" | jq -c '{svc,event,ms,path,status}'
+{"svc":"imdtravel","event":"airlineshub.flight","ms":24,"path":null,"status":200}
+{"svc":"imdtravel","event":"exchange.convert","ms":65,"path":null,"status":200}
+{"svc":"imdtravel","event":"airlineshub.sell","ms":601,"path":null,"status":201}
+{"svc":"imdtravel","event":"fidelity.bonus","ms":112,"path":null,"status":201}
+{"svc":"imdtravel","event":"sales.record","ms":22,"path":null,"status":null}
+{"svc":"imdtravel","event":"http.request","ms":831,"path":"/buyTicket","status":201}
+
+$ docker compose logs --no-log-prefix | grep "p9-1795467909"
+{"ts":"2026-11-23T21:05:13.897Z","svc":"imdtravel","cid":"p9-1795467909","event":"airlineshub.flight","ms":24,"method":"GET","url":"http://airlineshub:8080/flight","status":200}
+{"ts":"2026-11-23T21:05:13.962Z","svc":"imdtravel","cid":"p9-1795467909","event":"exchange.convert","ms":65,"method":"GET","url":"http://exchange:8080/convert","status":200}
+{"ts":"2026-11-23T21:05:14.564Z","svc":"imdtravel","cid":"p9-1795467909","event":"airlineshub.sell","ms":601,"method":"POST","url":"http://airlineshub:8080/sell","status":201}
+{"ts":"2026-11-23T21:05:14.676Z","svc":"imdtravel","cid":"p9-1795467909","event":"fidelity.bonus","ms":112,"method":"POST","url":"http://fidelity:8080/bonus","status":201}
+{"ts":"2026-11-23T21:05:14.699Z","svc":"imdtravel","cid":"p9-1795467909","event":"sales.record","ms":22,"transactionId":"0fdaf061-6cdd-4cd4-a859-2b1972ecf620","flight":"IMD200","day":"2026-12-03","user":"ana-p9"}
+{"ts":"2026-11-23T21:05:14.702Z","svc":"imdtravel","cid":"p9-1795467909","event":"http.request","ms":831,"method":"POST","path":"/buyTicket","status":201}
+
+$ for s in imdtravel airlineshub exchange fidelity; do echo "$s $(docker compose logs --no-log-prefix $s | grep -c "p9-1795467909")"; done
+imdtravel 6
+airlineshub 0
+exchange 0
+fidelity 0
+
