@@ -1,5 +1,5 @@
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
@@ -14,9 +14,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from .config import load_settings
+from .logging import configure_logging, current_cid, log_event
 from .sales import Sale, SalesStore
 
 CENT = Decimal("0.01")
+
+configure_logging()
 
 
 class BuyTicketRequest(BaseModel):
@@ -73,6 +76,75 @@ app = FastAPI(title="IMDTravel", lifespan=lifespan)
 app.state.settings = load_settings()
 
 
+@app.middleware("http")
+async def correlation_and_logging_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    cid = (request.headers.get("X-Correlation-Id") or "").strip() or str(uuid4())
+    request.state.correlation_id = cid
+    token = current_cid.set(cid)
+    started = monotonic()
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    error_name: str | None = None
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Correlation-Id"] = cid
+        return response
+    except Exception as exc:
+        error_name = type(exc).__name__
+        raise
+    finally:
+        log_event(
+            cid=cid,
+            event="http.request",
+            ms=round((monotonic() - started) * 1000),
+            method=request.method,
+            path=request.url.path,
+            status=status_code,
+            error=error_name,
+        )
+        current_cid.reset(token)
+
+
+def call_dependency(
+    *,
+    cid: str,
+    event: str,
+    method: str,
+    url: str,
+    params: dict[str, str] | None = None,
+    json_body: dict[str, object] | None = None,
+) -> requests.Response:
+    started = monotonic()
+    status_code: int | None = None
+    error_name: str | None = None
+    try:
+        dep_response = requests.request(
+            method,
+            url,
+            params=params,
+            json=json_body,
+            headers={"X-Correlation-Id": cid},
+        )
+        status_code = dep_response.status_code
+        return dep_response
+    except Exception as exc:
+        error_name = type(exc).__name__
+        raise
+    finally:
+        log_event(
+            cid=cid,
+            event=event,
+            ms=round((monotonic() - started) * 1000),
+            method=method,
+            url=url,
+            status=status_code,
+            error=error_name,
+        )
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
     return JSONResponse(
@@ -95,23 +167,22 @@ async def invalid_request(_request: Request, _error: RequestValidationError) -> 
 def buy_ticket(
     purchase: BuyTicketRequest,
     request: Request,
-    response: Response,
 ) -> BuyTicketResponse | JSONResponse:
     settings = request.app.state.settings
-    correlation_id = (request.headers.get("X-Correlation-Id") or "").strip() or str(uuid4())
-    headers = {"X-Correlation-Id": correlation_id}
+    correlation_id = request.state.correlation_id
 
     # 1. GET /flight (AirlinesHub) -> priceUSD e seatsAvailable
-    flight_response = requests.get(
-        f"{settings.airlineshub_url.rstrip('/')}/flight",
+    flight_response = call_dependency(
+        cid=correlation_id,
+        event="airlineshub.flight",
+        method="GET",
+        url=f"{settings.airlineshub_url.rstrip('/')}/flight",
         params={"flight": purchase.flight, "day": purchase.day},
-        headers=headers,
     )
     if flight_response.status_code == status.HTTP_404_NOT_FOUND:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content={"error": "not-found"},
-            headers=headers,
         )
     flight_response.raise_for_status()
     flight_data = flight_response.json(parse_float=Decimal)
@@ -121,13 +192,14 @@ def buy_ticket(
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content={"error": "sold-out"},
-            headers=headers,
         )
 
     # 2. GET /convert (Exchange) -> rate e asOf
-    exchange_response = requests.get(
-        f"{settings.exchange_url.rstrip('/')}/convert",
-        headers=headers,
+    exchange_response = call_dependency(
+        cid=correlation_id,
+        event="exchange.convert",
+        method="GET",
+        url=f"{settings.exchange_url.rstrip('/')}/convert",
     )
     exchange_response.raise_for_status()
     exchange_data = exchange_response.json(parse_float=Decimal)
@@ -139,32 +211,34 @@ def buy_ticket(
     bonus = int(price_usd.to_integral_value(rounding=ROUND_FLOOR))
 
     # 3. POST /sell (AirlinesHub) -> consome o assento e obtém transactionId
-    sell_response = requests.post(
-        f"{settings.airlineshub_url.rstrip('/')}/sell",
-        json={"flight": purchase.flight, "day": purchase.day},
-        headers=headers,
+    sell_response = call_dependency(
+        cid=correlation_id,
+        event="airlineshub.sell",
+        method="POST",
+        url=f"{settings.airlineshub_url.rstrip('/')}/sell",
+        json_body={"flight": purchase.flight, "day": purchase.day},
     )
     if sell_response.status_code == status.HTTP_409_CONFLICT:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content={"error": "sold-out"},
-            headers=headers,
         )
     if sell_response.status_code == status.HTTP_404_NOT_FOUND:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
             content={"error": "not-found"},
-            headers=headers,
         )
     sell_response.raise_for_status()
     sell_data = sell_response.json()
     transaction_id = str(sell_data["transactionId"])
 
     # 4. POST /bonus (Fidelity) -> credita o bônus ao usuário
-    bonus_response = requests.post(
-        f"{settings.fidelity_url.rstrip('/')}/bonus",
-        json={"user": purchase.user, "bonus": bonus},
-        headers=headers,
+    bonus_response = call_dependency(
+        cid=correlation_id,
+        event="fidelity.bonus",
+        method="POST",
+        url=f"{settings.fidelity_url.rstrip('/')}/bonus",
+        json_body={"user": purchase.user, "bonus": bonus},
     )
     bonus_response.raise_for_status()
 
@@ -178,9 +252,25 @@ def buy_ticket(
         value_usd=value_usd,
         value_brl=value_brl,
     )
-    request.app.state.sales_store.record(sale)
+    record_started = monotonic()
+    record_error: str | None = None
+    try:
+        request.app.state.sales_store.record(sale)
+    except Exception as exc:
+        record_error = type(exc).__name__
+        raise
+    finally:
+        log_event(
+            cid=correlation_id,
+            event="sales.record",
+            ms=round((monotonic() - record_started) * 1000),
+            transactionId=transaction_id,
+            flight=purchase.flight,
+            day=purchase.day,
+            user=purchase.user,
+            error=record_error,
+        )
 
-    response.headers["X-Correlation-Id"] = correlation_id
     return BuyTicketResponse(
         transaction_id=transaction_id,
         flight=purchase.flight,
