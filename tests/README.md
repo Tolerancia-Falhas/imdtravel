@@ -53,3 +53,31 @@ Subimos o sistema do zero com `docker compose down -v` e `docker compose up -d -
 O último cenário confirmou o que o arquivo [EXECUCAO.md](https://github.com/gibeonufrn/projeto-tolerancia/blob/main/EXECUCAO.md#3-parar-o-sistema) descreve: estoque, taxa e pontos ficam em memória, e só o registro de vendas sobrevive, porque está no volume nomeado.
 
 As imagens `baseline` do AirlinesHub, do Exchange e do Fidelity só escrevem na saída padrão as mensagens de inicialização do Spring. `baseline` é a única tag publicada no Docker Hub, e a biblioteca comum dessas imagens se descreve como "/health, e depois log, correlação e injeção de falhas". Por isso o filtro pelo cid encontra zero linhas nesses três serviços. A compra pode ser seguida pelos logs do IMDTravel, que registram cada chamada com URL, status e duração, e pelo Fidelity, que guarda o cid em cada entrada de `/points`.
+
+## Etapa 10 — Compra com o Fidelity indisponível
+
+Rodamos `bash ./testes.sh --reiniciar --com-falhas` com a versão Python: **43 verificações aprovadas e zero falhas**. Depois repetimos o roteiro "Uma dependência fora do ar" do [TESTES.md](https://github.com/gibeonufrn/projeto-tolerancia/blob/main/TESTES.md), com `X-Correlation-Id: p10-1795477857`. Assim medimos o tempo com o `curl` e seguimos a compra nos logs. [Saída do testes.sh](imdtravel-python-com-falhas.txt) · [Roteiro manual, logs e conciliação](fidelity-indisponivel.txt)
+
+| Medida | `testes.sh`, seção 7 | Roteiro manual |
+|---|---|---|
+| Par | `IMD100` em `2026-12-01` | `IMD200` em `2026-12-01` |
+| cid | `074bfa4b-7f4d-4151-b10a-c49b518529f9`, gerado pelo IMDTravel | `p10-1795477857` |
+| Status HTTP | `500` | `500` com `{"error":"internal-error"}` |
+| Tempo de resposta | 6 s no script, 4,82 s no log | 4,97 s no `curl`, 4,73 s no log |
+| Chamada `/bonus` | `ConnectionError` após 3,99 s | `ConnectionError` após 3,99 s |
+| Estoque | um assento consumido | de 20 para 19 |
+| `/sales` | nenhuma linha nova | 22 antes e depois, nenhuma linha com o cid |
+| Fidelity depois do teste | voltou a `healthy` | voltou a `healthy`, `/health` com `status: ok` |
+
+Nos logs, a compra manual passa por `airlineshub.flight`, `exchange.convert` e `airlineshub.sell`, que retornou `201` em 722 ms. Ela falha em `fidelity.bonus`. As linhas `fidelity.bonus` e `http.request` registram o erro com o cid da compra. O detalhe da exceção é `NameResolutionError`: com o container parado, o nome `fidelity` deixa de existir no DNS da rede do Docker. O Requests não tem timeout por padrão (`timeout=None`) e não repete a chamada (`max_retries=0`). A mensagem "Max retries exceeded" é o texto padrão do urllib3, mesmo sem nenhuma nova tentativa. Os quase 4 s medidos são o tempo até a resolução do nome falhar, e não um limite configurado pelo grupo. 
+
+Ao final, fizemos a comparação para cada par do catálogo, com o estoque descontado no AirlinesHub (`20 − seatsAvailable`) e as linhas de `/sales`:
+
+| Par | Descontado no AirlinesHub | Vendas em `/sales` |
+|---|---|---|
+| `IMD100` em `2026-12-01` | 3 | 2 |
+| `IMD100` em `2026-12-02` | 20 | 20 |
+| `IMD200` em `2026-12-01` | 1 | 0 |
+| **Total** | **24** | **22** |
+
+A diferença de dois assentos corresponde às duas compras que falharam no `/bonus`. Nos dois casos, o `/sell` vendeu o assento, o IMDTravel não gravou a venda e o cliente recebeu `500`. Nada devolve esse assento ao estoque. É a janela irreversível da figura `p1-janela-irreversivel.png`, no caso "O Fidelity está fora do ar".

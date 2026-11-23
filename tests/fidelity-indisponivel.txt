@@ -1,0 +1,58 @@
+$ docker compose ps --format '{{.Service}} {{.Status}}'
+airlineshub Up About a minute (healthy)
+exchange Up About a minute (healthy)
+fidelity Up 7 seconds (healthy)
+imdtravel Up 58 seconds (healthy)
+
+$ docker compose exec -T airlineshub curl -s "localhost:8080/flight?flight=IMD200&day=2026-12-01"
+{"flight":"IMD200","day":"2026-12-01","priceUSD":420.50,"seatsAvailable":20}
+$ curl -s http://localhost:8080/sales | jq length
+22
+
+$ docker compose stop fidelity
+ Container imdtravel-python-fidelity-1  Stopping
+ Container imdtravel-python-fidelity-1  Stopped
+
+$ curl -s -w ' [%{http_code}] %{time_total}s\n' -H 'Content-Type: application/json' -H "X-Correlation-Id: p10-1795477857" -d '{"flight":"IMD200","day":"2026-12-01","user":"bia"}' http://localhost:8080/buyTicket
+{"error":"internal-error"} [500] 4.970645s
+
+$ docker compose start fidelity
+ Container imdtravel-python-fidelity-1  Starting
+ Container imdtravel-python-fidelity-1  Started
+
+$ until [ "$(docker inspect --format '{{.State.Health.Status}}' imdtravel-python-fidelity-1)" = healthy ]; do sleep 1; done
+
+$ docker compose ps fidelity --format '{{.Service}} {{.Status}}'
+fidelity Up 13 seconds (healthy)
+
+$ docker compose exec -T fidelity curl -s localhost:8080/health
+{"status":"ok","uptimeS":13}
+$ docker compose exec -T airlineshub curl -s "localhost:8080/flight?flight=IMD200&day=2026-12-01"
+{"flight":"IMD200","day":"2026-12-01","priceUSD":420.50,"seatsAvailable":19}
+$ curl -s http://localhost:8080/sales | jq length
+22
+
+$ curl -s http://localhost:8080/sales | jq --arg c "p10-1795477857" '[.[] | select(.correlationId==$c)] | length'
+0
+
+$ docker compose logs --no-log-prefix | grep "p10-1795477857"
+{"ts":"2026-11-23T23:51:02.026Z","svc":"imdtravel","cid":"p10-1795477857","event":"airlineshub.flight","ms":9,"method":"GET","url":"http://airlineshub:8080/flight","status":200}
+{"ts":"2026-11-23T23:51:02.033Z","svc":"imdtravel","cid":"p10-1795477857","event":"exchange.convert","ms":7,"method":"GET","url":"http://exchange:8080/convert","status":200}
+{"ts":"2026-11-23T23:51:02.756Z","svc":"imdtravel","cid":"p10-1795477857","event":"airlineshub.sell","ms":722,"method":"POST","url":"http://airlineshub:8080/sell","status":201}
+{"ts":"2026-11-23T23:51:06.747Z","svc":"imdtravel","cid":"p10-1795477857","event":"fidelity.bonus","ms":3991,"method":"POST","url":"http://fidelity:8080/bonus","error":"ConnectionError","detail":"HTTPConnectionPool(host='fidelity', port=8080): Max retries exceeded with url: /bonus (Caused by NameResolutionError(\"HTTPConnection(host='fidelity', port=8080): Failed to resolve 'fidelity' ([Errno -2] Name or service not known)\"))"}
+{"ts":"2026-11-23T23:51:06.748Z","svc":"imdtravel","cid":"p10-1795477857","event":"http.request","ms":4732,"method":"POST","path":"/buyTicket","status":500,"error":"ConnectionError","detail":"HTTPConnectionPool(host='fidelity', port=8080): Max retries exceeded with url: /bonus (Caused by NameResolutionError(\"HTTPConnection(host='fidelity', port=8080): Failed to resolve 'fidelity' ([Errno -2] Name or service not known)\"))"}
+
+$ docker compose logs --no-log-prefix imdtravel | grep '"error"'
+{"ts":"2026-11-23T23:50:50.160Z","svc":"imdtravel","cid":"074bfa4b-7f4d-4151-b10a-c49b518529f9","event":"fidelity.bonus","ms":3987,"method":"POST","url":"http://fidelity:8080/bonus","error":"ConnectionError","detail":"HTTPConnectionPool(host='fidelity', port=8080): Max retries exceeded with url: /bonus (Caused by NameResolutionError(\"HTTPConnection(host='fidelity', port=8080): Failed to resolve 'fidelity' ([Errno -2] Name or service not known)\"))"}
+{"ts":"2026-11-23T23:50:50.161Z","svc":"imdtravel","cid":"074bfa4b-7f4d-4151-b10a-c49b518529f9","event":"http.request","ms":4816,"method":"POST","path":"/buyTicket","status":500,"error":"ConnectionError","detail":"HTTPConnectionPool(host='fidelity', port=8080): Max retries exceeded with url: /bonus (Caused by NameResolutionError(\"HTTPConnection(host='fidelity', port=8080): Failed to resolve 'fidelity' ([Errno -2] Name or service not known)\"))"}
+{"ts":"2026-11-23T23:51:06.747Z","svc":"imdtravel","cid":"p10-1795477857","event":"fidelity.bonus","ms":3991,"method":"POST","url":"http://fidelity:8080/bonus","error":"ConnectionError","detail":"HTTPConnectionPool(host='fidelity', port=8080): Max retries exceeded with url: /bonus (Caused by NameResolutionError(\"HTTPConnection(host='fidelity', port=8080): Failed to resolve 'fidelity' ([Errno -2] Name or service not known)\"))"}
+{"ts":"2026-11-23T23:51:06.748Z","svc":"imdtravel","cid":"p10-1795477857","event":"http.request","ms":4732,"method":"POST","path":"/buyTicket","status":500,"error":"ConnectionError","detail":"HTTPConnectionPool(host='fidelity', port=8080): Max retries exceeded with url: /bonus (Caused by NameResolutionError(\"HTTPConnection(host='fidelity', port=8080): Failed to resolve 'fidelity' ([Errno -2] Name or service not known)\"))"}
+
+$ VENDAS="$(curl -s http://localhost:8080/sales)"
+
+$ TA=0; TS=0; for v in IMD100 IMD200 IMD300; do for d in 2026-12-0{1..7}; do a=$((20 - $(docker compose exec -T airlineshub curl -s "localhost:8080/flight?flight=$v&day=$d" | jq .seatsAvailable))); s=$(echo "$VENDAS" | jq --arg v $v --arg d $d '[.[] | select(.flight==$v and .day==$d)] | length'); TA=$((TA + a)); TS=$((TS + s)); [ "$a" -ne 0 ] || [ "$s" -ne 0 ] && echo "$v $d airlineshub=$a sales=$s"; done; done; echo "total airlineshub=$TA sales=$TS"
+IMD100 2026-12-01 airlineshub=3 sales=2
+IMD100 2026-12-02 airlineshub=20 sales=20
+IMD200 2026-12-01 airlineshub=1 sales=0
+total airlineshub=24 sales=22
+
