@@ -107,6 +107,7 @@ async def correlation_and_logging_middleware(
     started = monotonic()
     status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
     error_name: str | None = None
+    error_detail: str | None = None
     try:
         response = await call_next(request)
         status_code = response.status_code
@@ -114,7 +115,12 @@ async def correlation_and_logging_middleware(
         return response
     except Exception as exc:
         error_name = type(exc).__name__
-        raise
+        error_detail = str(exc)
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"error": "internal-error"},
+            headers={"X-Correlation-Id": cid},
+        )
     finally:
         log_event(
             cid=cid,
@@ -124,6 +130,7 @@ async def correlation_and_logging_middleware(
             path=request.url.path,
             status=status_code,
             error=error_name,
+            detail=error_detail,
         )
         current_cid.reset(token)
 
@@ -140,6 +147,7 @@ def call_dependency(
     started = monotonic()
     status_code: int | None = None
     error_name: str | None = None
+    error_detail: str | None = None
     try:
         dep_response = requests.request(
             method,
@@ -152,6 +160,7 @@ def call_dependency(
         return dep_response
     except Exception as exc:
         error_name = type(exc).__name__
+        error_detail = str(exc)
         raise
     finally:
         log_event(
@@ -162,6 +171,7 @@ def call_dependency(
             url=url,
             status=status_code,
             error=error_name,
+            detail=error_detail,
         )
 
 
@@ -181,7 +191,7 @@ async def invalid_request(_request: Request, _error: RequestValidationError) -> 
         400: {"model": ErrorResponse, "description": "Pedido inválido"},
         404: {"model": ErrorResponse, "description": "Voo ou dia não encontrado"},
         409: {"model": ErrorResponse, "description": "Assentos esgotados"},
-        500: {"description": "Falha em dependência ou erro interno"},
+        500: {"model": ErrorResponse, "description": "Falha em dependência ou erro interno"},
     },
 )
 def buy_ticket(
@@ -274,10 +284,12 @@ def buy_ticket(
     )
     record_started = monotonic()
     record_error: str | None = None
+    record_detail: str | None = None
     try:
         request.app.state.sales_store.record(sale)
     except Exception as exc:
         record_error = type(exc).__name__
+        record_detail = str(exc)
         raise
     finally:
         log_event(
@@ -289,6 +301,7 @@ def buy_ticket(
             day=purchase.day,
             user=purchase.user,
             error=record_error,
+            detail=record_detail,
         )
 
     ticket = BuyTicketResponse(
