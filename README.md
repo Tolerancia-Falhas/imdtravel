@@ -1,74 +1,135 @@
 # IMDTravel
 
-Trabalho de Tolerância a Falhas. O IMDTravel orquestra a compra de passagens, consultando o AirlinesHub e o Exchange antes de vender o assento e creditar o bônus no Fidelity.
+Trabalho da disciplina de Tolerância a Falhas (DIMAp/UFRN), Parte 1. Esta é a versão marcada com a tag `BASELINE`.
 
-O `docker-compose.hub.yml` executa os quatro serviços de referência fornecidos pelo professor. A implementação da equipe usa Python e FastAPI. O Requests será usado nas chamadas aos serviços externos.
+O IMDTravel recebe o pedido de compra de uma passagem e faz quatro chamadas, sempre nesta ordem: consulta o voo no AirlinesHub (`GET /flight`), pega a taxa do dólar no Exchange (`GET /convert`), vende o assento no AirlinesHub (`POST /sell`) e credita os pontos no Fidelity (`POST /bonus`). Nós implementamos só o IMDTravel. Os outros três serviços são as imagens Docker fornecidas pelo professor. Como pede a especificação, esta versão não tem nenhum mecanismo de tolerância a falhas.
 
-## Rodar a API Python no Windows
+## Equipe
 
-Com Python 3.11 ou superior, execute no PowerShell, na pasta do repositório:
+- Ana Carolina Sousa
+- João Victor
+- Victor Emmanuel
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn imdtravel.main:app
+## Linguagem e framework
+
+O IMDTravel foi feito em **Python 3.14** e roda na imagem `python:3.14-slim`.
+
+| Biblioteca | Para que usamos |
+|---|---|
+| FastAPI 0.165 | Cria as rotas e valida o pedido. Se faltar um campo, um valor vier vazio ou o JSON vier quebrado, a resposta é `400`. |
+| Uvicorn 0.54 | Servidor que roda a aplicação dentro do container. |
+| Requests 2.34 | Faz as chamadas aos outros três serviços. Usamos o padrão da biblioteca, sem timeout e sem nova tentativa, como a especificação pede. |
+| SQLite | Guarda as vendas num arquivo dentro do volume `sales-data`, sem precisar de outro container. |
+
+| Arquivo | O que faz |
+|---|---|
+| [`imdtravel/main.py`](imdtravel/main.py) | Rotas `/buyTicket`, `/sales` e `/health`, fluxo de compra e `X-Correlation-Id` |
+| [`imdtravel/sales.py`](imdtravel/sales.py) | Criação da tabela e gravação das vendas no SQLite |
+| [`imdtravel/logging.py`](imdtravel/logging.py) | Logs em JSON, um por linha, com `ts`, `svc`, `cid`, `event` e `ms` |
+| [`imdtravel/config.py`](imdtravel/config.py) | Endereços dos outros serviços e pasta do banco |
+
+## Como executar
+
+É preciso ter o Docker Desktop aberto. No terminal (no Windows, usamos o Git Bash), na pasta do repositório:
+
+```bash
+docker compose up -d --build --wait
+docker compose ps
+curl http://localhost:8080/health
 ```
 
-Abra <http://127.0.0.1:8000/docs> para experimentar `POST /buyTicket`. Envie `flight`, `day` e `user` como texto. Uma entrada inválida recebe HTTP `400` com `{"error":"invalid-request"}`. Uma entrada válida recebe HTTP `501` até o fluxo de compra ser implementado.
+O `--wait` só devolve o terminal quando os quatro serviços estão `healthy`. Não há nenhum passo manual antes. Só o IMDTravel tem porta exposta, a `8080`.
 
-| Variável | Padrão |
+Para fazer uma compra e ver o registro de vendas:
+
+```bash
+curl -i -H 'Content-Type: application/json' \
+     -d '{"flight":"IMD100","day":"2026-12-01","user":"ana"}' \
+     http://localhost:8080/buyTicket
+curl http://localhost:8080/sales
+```
+
+| Rota | O que faz |
+|---|---|
+| `POST /buyTicket` | Recebe `{ flight, day, user }`. Responde `201` com `transactionId`, `flight`, `day`, `user`, `valueUSD`, `valueBRL`, `rate`, `rateAsOf` e `bonus`. Responde `400` para pedido inválido, `404` para voo ou dia fora do catálogo, `409` quando o voo está esgotado e `500` quando alguma dependência falha. |
+| `GET /sales` | Lista as vendas gravadas, com `correlationId`, `transactionId`, voo, dia, usuário, valores e instante. |
+| `GET /health` | Responde `200` com `status` e `uptimeS` quando o banco de vendas está acessível, e `503` quando não está. |
+
+Toda resposta traz o cabeçalho `X-Correlation-Id`. Se o pedido já tiver um, o IMDTravel usa o mesmo. Se não tiver, ele gera um. Esse id vai nas quatro chamadas e aparece em cada linha de log da compra:
+
+```bash
+docker compose logs --no-log-prefix imdtravel | grep <cid>
+```
+
+| Comando | O que faz |
+|---|---|
+| `docker compose down` | Remove os containers e mantém as vendas no volume `sales-data`. |
+| `docker compose down -v` | Remove também o volume e apaga as vendas. |
+
+Se a porta `8080` estiver ocupada, suba com `IMDTRAVEL_HOST_PORT=8082 docker compose up -d --build --wait` e use `http://localhost:8082`.
+
+O IMDTravel lê estas variáveis, já definidas no `docker-compose.yml`:
+
+| Variável | Valor |
 |---|---|
 | `AIRLINESHUB_URL` | `http://airlineshub:8080` |
 | `EXCHANGE_URL` | `http://exchange:8080` |
 | `FIDELITY_URL` | `http://fidelity:8080` |
-| `SALES_DIR` | `data` |
-
-O SQLite cria `data/sales.sqlite3` ao iniciar a API. `GET /health` consulta a tabela e retorna `200` com `status: ok` e `uptimeS` quando o banco está acessível. `GET /sales` retorna `[]` enquanto a tabela estiver vazia. A criação de vendas durante a compra entra na etapa 5.
-
-O progresso da implementação e os resultados dos testes estão no [relatório do projeto](tests/README.md).
-
-## Rodar a versão Python com Docker Compose
-
-No PowerShell, na pasta do repositório:
-
-```powershell
-docker compose up -d --build --wait
-docker compose ps
-curl.exe -fsS http://127.0.0.1:8080/health
-curl.exe -fsS http://127.0.0.1:8080/sales
-```
-
-Os quatro serviços devem aparecer como `healthy`. Apenas o IMDTravel publica uma porta no Windows. O SQLite fica no volume `sales-data`, montado em `/data`. `docker compose down` encerra os containers e preserva o volume.
-
-Se a referência já estiver usando a porta `8080`, defina `$env:IMDTRAVEL_HOST_PORT = '8082'` antes de subir a versão Python e troque a porta por `8082` nas URLs acima.
+| `SALES_DIR` | `/data` |
 
 Se uma rede com inspeção TLS impedir o download das dependências, forneça o certificado raiz confiável da rede como segredo de build `pip_ca` em um `docker-compose.override.yml` local.
 
-## Rodar a referência no Windows
+### Referência do professor
 
-Abra o Docker Desktop e aguarde o motor iniciar. Na pasta do repositório, execute no PowerShell:
-
-```powershell
-docker compose -f docker-compose.hub.yml up -d --wait
-docker compose -f docker-compose.hub.yml ps
-curl.exe -fsS http://localhost:8080/health
-```
-
-O `ps` deve mostrar os quatro containers como `healthy`, e o `/health` deve devolver `status: ok`.
-
-## Testar
-
-O script usa `bash`, `curl`, `jq` e Docker Compose. No Windows, abra o **Git Bash** na pasta do repositório. Se faltar `jq`, instale pelo PowerShell com `winget install --id jqlang.jq --exact` e reabra o Git Bash.
+O [`docker-compose.hub.yml`](docker-compose.hub.yml) sobe os quatro serviços com as imagens do professor, inclusive o IMDTravel de referência. Usamos essa versão para comparar com a nossa. As duas usam a porta `8080`, então é preciso subir uma de cada vez.
 
 ```bash
-COMPOSE_FILE=docker-compose.hub.yml bash ./testes.sh
+docker compose -f docker-compose.hub.yml up -d --wait
 COMPOSE_FILE=docker-compose.hub.yml bash ./testes.sh --com-falhas
-```
-
-O teste com falhas inclui os cenários normais e para temporariamente o Fidelity. A compra deve retornar HTTP `500`, consumir um assento e deixar `/sales` com a mesma quantidade de registros. A saída da execução no Windows está em [`tests/referencia-windows.txt`](tests/referencia-windows.txt).
-
-Para encerrar os containers e manter o volume de vendas:
-
-```powershell
 docker compose -f docker-compose.hub.yml down
 ```
+
+## Catálogo
+
+Usamos o catálogo padrão: 3 voos × 7 dias, de `2026-12-01` a `2026-12-07`, com 20 assentos em cada par (voo, dia).
+
+| Voo | Preço em 2026-12-01 | Acréscimo por dia | Preço em 2026-12-07 |
+|---|---|---|---|
+| `IMD100` | US$ 350,50 | US$ 12,25 | US$ 424,00 |
+| `IMD200` | US$ 420,50 | US$ 12,25 | US$ 494,00 |
+| `IMD300` | US$ 510,50 | US$ 12,25 | US$ 584,00 |
+
+O câmbio começa em R$ 5,50 e muda até 0,3% a cada 10 s, sempre entre 5,00 e 6,00. O `POST /sell` leva de 300 a 900 ms. Esses valores vêm das variáveis do AirlinesHub e do Exchange no `docker-compose.yml`:
+
+| Variável | Padrão |
+|---|---|
+| `CATALOG_FLIGHTS` | `IMD100,IMD200,IMD300` |
+| `CATALOG_BASE_PRICES` | `350.50,420.50,510.50` |
+| `CATALOG_PRICE_STEP_PER_DAY` | `12.25` |
+| `CATALOG_START_DATE` | `2026-12-01` |
+| `CATALOG_DAYS` / `CATALOG_SEATS` | `7` / `20` |
+| `SELL_MIN_MS` / `SELL_MAX_MS` | `300` / `900` |
+| `EXCHANGE_INITIAL_RATE` | `5.50` |
+| `EXCHANGE_TICK_S` / `EXCHANGE_MAX_STEP_PCT` | `10` / `0.3` |
+| `EXCHANGE_MIN` / `EXCHANGE_MAX` | `5.00` / `6.00` |
+
+## Testes realizados
+
+Usamos o `testes.sh` do professor, que precisa de `bash`, `curl` e `jq`. No Windows, rodamos no Git Bash e instalamos o `jq` com `winget install --id jqlang.jq --exact`.
+
+| Comando | O que faz |
+|---|---|
+| `bash ./testes.sh` | Testa o sistema que está no ar: health, compra, cálculo, pontos, correlação, erros e 25 compras ao mesmo tempo para 20 assentos. |
+| `bash ./testes.sh --com-falhas` | Faz tudo isso e mais uma compra com o Fidelity parado. |
+| `bash ./testes.sh --reiniciar --com-falhas` | Apaga as vendas e sobe tudo do zero antes de testar. |
+
+| Teste | Resultado | Evidência |
+|---|---|---|
+| Referência do professor | 43 verificações aprovadas. Com o Fidelity parado, a compra deu `500` em 44 s. | [referencia-windows.txt](tests/referencia-windows.txt) |
+| `testes.sh` na nossa versão | 40 verificações aprovadas. As 25 compras simultâneas deram 20 × `201` e 5 × `409`. | [imdtravel-python-funcional.txt](tests/imdtravel-python-funcional.txt) |
+| Persistência e rastreabilidade | `/sales` continuou igual depois de reiniciar, recriar e derrubar os containers. A compra foi seguida nos logs pelo `X-Correlation-Id`. | [persistencia.txt](tests/persistencia.txt), [rastreabilidade.txt](tests/rastreabilidade.txt) |
+| Fidelity fora do ar | 43 verificações aprovadas. A compra deu `500` em cerca de 5 s, o assento foi vendido e a venda não foi gravada. No fim, o AirlinesHub tinha 24 assentos vendidos e `/sales`, 22 vendas. | [imdtravel-python-com-falhas.txt](tests/imdtravel-python-com-falhas.txt), [fidelity-indisponivel.txt](tests/fidelity-indisponivel.txt) |
+| IMDTravel morre depois do `/sell` | O cliente ficou sem resposta, o assento foi vendido e a venda não foi gravada. | [falha-imdtravel-apos-sell.txt](tests/falha-imdtravel-apos-sell.txt) |
+| `/sell` responde `500` depois de vender | Analisado pelo código. A medição fica para a Parte 2, com a injeção de falhas do professor. | [tests/README.md](tests/README.md#o-sell-responde-500-depois-de-vender) |
+
+O passo a passo e os números de cada teste estão no [relatório de testes](tests/README.md).
