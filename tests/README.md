@@ -81,3 +81,30 @@ Ao final, fizemos a comparação para cada par do catálogo, com o estoque desco
 | **Total** | **24** | **22** |
 
 A diferença de dois assentos corresponde às duas compras que falharam no `/bonus`. Nos dois casos, o `/sell` vendeu o assento, o IMDTravel não gravou a venda e o cliente recebeu `500`. Nada devolve esse assento ao estoque. É a janela irreversível da figura `p1-janela-irreversivel.png`, no caso "O Fidelity está fora do ar".
+
+## Etapa 11 — Falhas depois da baixa do assento
+
+A figura [`p1-janela-irreversivel.png`](https://github.com/gibeonufrn/projeto-tolerancia/blob/main/docs/figuras/p1-janela-irreversivel.png) mostra três casos em que o assento já saiu do estoque e a compra não termina. O caso "O Fidelity está fora do ar" foi medido na [etapa 10](#etapa-10--compra-com-o-fidelity-indisponível). 
+
+### O IMDTravel morre depois do `/sell`
+
+Reproduzimos o caso com uma queda real do IMDTravel, usando `docker compose kill` (SIGKILL). Para ter tempo de matar o processo logo depois do `/sell`, paramos o Fidelity antes da compra. Assim, depois do `201` do `/sell`, o IMDTravel fica cerca de 4 s tentando resolver o nome `fidelity`, como medido na etapa 10. Esse recurso só segura a janela, e nenhuma requisição chegou ao Fidelity. Assim que o log mostrou o `airlineshub.sell` da compra, matamos o container. A compra foi de `IMD300` em `2026-12-01`, com `X-Correlation-Id: p11-1795479199`. [Comandos e saídas](falha-imdtravel-apos-sell.txt)
+
+| Verificação | Resultado observado |
+|---|---|
+| Resposta ao cliente | Nenhuma. O `curl` terminou com código `000` após 2,15 s e saída `52` ("Empty reply from server"). |
+| Container do IMDTravel | `Exited (137)`, encerrado por SIGKILL. |
+| Log da compra | Só `airlineshub.flight`, `exchange.convert` e `airlineshub.sell` com status `201` (669 ms). Não há `fidelity.bonus`, `sales.record` nem `http.request`. |
+| Estoque de `IMD300` em `2026-12-01` | De 20 para 19. |
+| `/sales` | 22 registros antes e depois, nenhum com o cid da compra. |
+| Depois de reiniciar o IMDTravel e o Fidelity | O estoque continua em 19 e `/sales` continua sem a venda. Nada é recuperado. |
+
+O `transactionId` devolvido pelo `/sell` só existia na memória do processo que morreu. O log registra o status do `/sell`, mas não o identificador da transação. O assento foi consumido, o cliente não recebeu nada e o IMDTravel não guarda nenhum registro da venda. O estoque fica permanentemente menor.
+
+### O `/sell` responde 500 depois de vender
+
+Não conseguimos reproduzir esse caso na Parte 1. Nas imagens desta parte, o AirlinesHub sempre responde o `/sell` normalmente. A falha em que ele vende o assento e não devolve a resposta só existe na [injeção de falhas](https://github.com/gibeonufrn/projeto-tolerancia/blob/main/FALHAS.md) da Parte 2. Por isso, analisamos pelo nosso código o que aconteceria.
+
+Na compra, o IMDTravel chama o `/sell` e confere a resposta ([`main.py:261`](../imdtravel/main.py#L261)). Se o AirlinesHub responder com erro, ou fechar a conexão sem responder, o IMDTravel para a compra ali e devolve `500` para o cliente ([`main.py:121`](../imdtravel/main.py#L121)). A venda não é salva em `/sales` e o bônus não é pedido.
+
+O problema é que o AirlinesHub já tinha tirado o assento do estoque. O cliente recebe erro, mas o assento foi vendido mesmo assim. Se ele tentar comprar de novo, o IMDTravel faz outro `/sell` e outro assento é vendido, porque o AirlinesHub não tem como saber que é a mesma compra. No fim, o cliente pagaria duas vezes por uma viagem só.

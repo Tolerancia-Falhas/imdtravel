@@ -1,0 +1,66 @@
+$ docker compose ps --format '{{.Service}} {{.Status}}'
+airlineshub Up 23 minutes (healthy)
+exchange Up 23 minutes (healthy)
+fidelity Up 22 minutes (healthy)
+imdtravel Up 23 minutes (healthy)
+
+$ docker compose exec -T airlineshub curl -s "localhost:8080/flight?flight=IMD300&day=2026-12-01"
+{"flight":"IMD300","day":"2026-12-01","priceUSD":510.50,"seatsAvailable":20}
+$ curl -s http://localhost:8080/sales | jq length
+22
+
+$ docker compose stop fidelity
+ Container imdtravel-python-fidelity-1  Stopping
+ Container imdtravel-python-fidelity-1  Stopped
+
+$ { curl -s --max-time 60 -w '[%{http_code}] %{time_total}s\n' -H 'Content-Type: application/json' -H "X-Correlation-Id: p11-1795479199" -d '{"flight":"IMD300","day":"2026-12-01","user":"carla"}' http://localhost:8080/buyTicket; echo "curl exit=$?"; } > "$SAIDA" 2>&1 &
+
+$ until docker logs imdtravel-python-imdtravel-1 2>&1 | grep "p11-1795479199" | grep -q airlineshub.sell; do sleep 0.1; done; docker compose kill imdtravel
+ Container imdtravel-python-imdtravel-1  Killing
+ Container imdtravel-python-imdtravel-1  Killed
+
+$ wait; cat "$SAIDA"
+[000] 2.145789s
+curl exit=52
+
+$ docker compose ps -a imdtravel --format '{{.Service}} {{.Status}}'
+imdtravel Exited (137) 3 seconds ago
+
+$ docker compose logs --no-log-prefix imdtravel | grep "p11-1795479199"
+{"ts":"2026-11-24T00:13:23.375Z","svc":"imdtravel","cid":"p11-1795479199","event":"airlineshub.flight","ms":44,"method":"GET","url":"http://airlineshub:8080/flight","status":200}
+{"ts":"2026-11-24T00:13:23.398Z","svc":"imdtravel","cid":"p11-1795479199","event":"exchange.convert","ms":23,"method":"GET","url":"http://exchange:8080/convert","status":200}
+{"ts":"2026-11-24T00:13:24.068Z","svc":"imdtravel","cid":"p11-1795479199","event":"airlineshub.sell","ms":669,"method":"POST","url":"http://airlineshub:8080/sell","status":201}
+
+$ docker compose start fidelity imdtravel
+ Container imdtravel-python-fidelity-1  Starting
+ Container imdtravel-python-fidelity-1  Started
+ Container imdtravel-python-fidelity-1  Waiting
+ Container imdtravel-python-airlineshub-1  Waiting
+ Container imdtravel-python-exchange-1  Waiting
+ Container imdtravel-python-airlineshub-1  Healthy
+ Container imdtravel-python-exchange-1  Healthy
+ Container imdtravel-python-fidelity-1  Healthy
+ Container imdtravel-python-imdtravel-1  Starting
+ Container imdtravel-python-imdtravel-1  Started
+
+$ until [ "$(docker inspect --format '{{.State.Health.Status}}' imdtravel-python-fidelity-1)" = healthy ] && [ "$(docker inspect --format '{{.State.Health.Status}}' imdtravel-python-imdtravel-1)" = healthy ]; do sleep 1; done
+
+$ docker compose ps --format '{{.Service}} {{.Status}}'
+airlineshub Up 23 minutes (healthy)
+exchange Up 23 minutes (healthy)
+fidelity Up 12 seconds (healthy)
+imdtravel Up 6 seconds (healthy)
+
+$ docker compose exec -T airlineshub curl -s "localhost:8080/flight?flight=IMD300&day=2026-12-01"
+{"flight":"IMD300","day":"2026-12-01","priceUSD":510.50,"seatsAvailable":19}
+$ curl -s http://localhost:8080/sales | jq length
+22
+
+$ curl -s http://localhost:8080/sales | jq --arg c "p11-1795479199" '[.[] | select(.correlationId==$c)] | length'
+0
+
+$ docker compose logs --no-log-prefix imdtravel | grep "p11-1795479199"
+{"ts":"2026-11-24T00:13:23.375Z","svc":"imdtravel","cid":"p11-1795479199","event":"airlineshub.flight","ms":44,"method":"GET","url":"http://airlineshub:8080/flight","status":200}
+{"ts":"2026-11-24T00:13:23.398Z","svc":"imdtravel","cid":"p11-1795479199","event":"exchange.convert","ms":23,"method":"GET","url":"http://exchange:8080/convert","status":200}
+{"ts":"2026-11-24T00:13:24.068Z","svc":"imdtravel","cid":"p11-1795479199","event":"airlineshub.sell","ms":669,"method":"POST","url":"http://airlineshub:8080/sell","status":201}
+
