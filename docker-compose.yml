@@ -9,7 +9,7 @@ x-dependency-healthcheck: &dependency-healthcheck
 
 services:
   airlineshub:
-    image: gibeonufrn/imdtravel-airlineshub:${IMAGE_TAG:-baseline}
+    image: gibeonufrn/imdtravel-airlineshub:${IMAGE_TAG:-parte2}
     environment:
       PORT: 8080
       CATALOG_FLIGHTS: ${CATALOG_FLIGHTS:-IMD100,IMD200,IMD300}
@@ -20,11 +20,15 @@ services:
       CATALOG_SEATS: ${CATALOG_SEATS:-20}
       SELL_MIN_MS: ${SELL_MIN_MS:-300}
       SELL_MAX_MS: ${SELL_MAX_MS:-900}
+      FAULT_FLIGHT_P: ${FAULT_FLIGHT_P:-0}
+      FAULT_FLIGHT_TTL_SEC: ${FAULT_FLIGHT_TTL_SEC:-0}
+      FAULT_SELL_P: ${FAULT_SELL_P:-0}
+      FAULT_SELL_TTL_SEC: ${FAULT_SELL_TTL_SEC:-0}
     healthcheck: *dependency-healthcheck
     networks: [imdtravel]
 
   exchange:
-    image: gibeonufrn/imdtravel-exchange:${IMAGE_TAG:-baseline}
+    image: gibeonufrn/imdtravel-exchange:${IMAGE_TAG:-parte2}
     environment:
       PORT: 8080
       EXCHANGE_INITIAL_RATE: ${EXCHANGE_INITIAL_RATE:-5.50}
@@ -32,13 +36,17 @@ services:
       EXCHANGE_MAX_STEP_PCT: ${EXCHANGE_MAX_STEP_PCT:-0.3}
       EXCHANGE_MIN: ${EXCHANGE_MIN:-5.00}
       EXCHANGE_MAX: ${EXCHANGE_MAX:-6.00}
+      FAULT_CONVERT_P: ${FAULT_CONVERT_P:-0}
+      FAULT_CONVERT_TTL_SEC: ${FAULT_CONVERT_TTL_SEC:-0}
     healthcheck: *dependency-healthcheck
     networks: [imdtravel]
 
   fidelity:
-    image: gibeonufrn/imdtravel-fidelity:${IMAGE_TAG:-baseline}
+    image: gibeonufrn/imdtravel-fidelity:${IMAGE_TAG:-parte2}
     environment:
       PORT: 8080
+      FAULT_BONUS_P: ${FAULT_BONUS_P:-0}
+      FAULT_BONUS_TTL_SEC: ${FAULT_BONUS_TTL_SEC:-0}
     healthcheck: *dependency-healthcheck
     networks: [imdtravel]
 

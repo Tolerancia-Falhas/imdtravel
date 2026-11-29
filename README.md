@@ -1,6 +1,6 @@
 # IMDTravel
 
-Trabalho da disciplina de Tolerância a Falhas (DIMAp/UFRN), Parte 1. Esta é a versão marcada com a tag `BASELINE`.
+Trabalho da disciplina de Tolerância a Falhas (DIMAp/UFRN). A entrega da Parte 1 está na tag `BASELINE`. A Parte 2 começa com as imagens do professor que permitem injetar falhas nas dependências.
 
 O IMDTravel recebe o pedido de compra de uma passagem e faz quatro chamadas, sempre nesta ordem: consulta o voo no AirlinesHub (`GET /flight`), pega a taxa do dólar no Exchange (`GET /convert`), vende o assento no AirlinesHub (`POST /sell`) e credita os pontos no Fidelity (`POST /bonus`). Nós implementamos só o IMDTravel. Os outros três serviços são as imagens Docker fornecidas pelo professor. Como pede a especificação, esta versão não tem nenhum mecanismo de tolerância a falhas.
 
@@ -88,6 +88,25 @@ docker compose -f docker-compose.hub.yml up -d --wait
 COMPOSE_FILE=docker-compose.hub.yml bash ./testes.sh --com-falhas
 docker compose -f docker-compose.hub.yml down
 ```
+
+### Cenários da Parte 2
+
+O `docker-compose.yml` usa por padrão as imagens `:parte2` do AirlinesHub, Exchange e Fidelity e compila o nosso IMDTravel em Python. As oito variáveis abaixo têm valor padrão `0`.
+
+| Cenário | Operação | Probabilidade | Duração em segundos |
+|---|---|---|---|
+| `tempo` | `GET /flight` | `FAULT_FLIGHT_P` | `FAULT_FLIGHT_TTL_SEC` |
+| `resposta` | `GET /convert` | `FAULT_CONVERT_P` | `FAULT_CONVERT_TTL_SEC` |
+| `omissao` | `POST /sell` | `FAULT_SELL_P` | `FAULT_SELL_TTL_SEC` |
+| `crash` | `POST /bonus` | `FAULT_BONUS_P` | `FAULT_BONUS_TTL_SEC` |
+
+Com o ambiente no ar, rode o [cenário do professor](https://github.com/gibeonufrn/projeto-tolerancia/blob/c1ea3de/cenario.sh). Ele usa `bash`, `curl` e `jq` no terminal. No Windows, rode pelo Git Bash.
+
+```bash
+bash ./cenario.sh normal 0 0 1
+```
+
+A execução acima faz uma compra sem falhas e mostra o status HTTP, a duração e as contagens de assentos consumidos, vendas registradas e bônus creditados. Cada execução recria as dependências e reinicia o estoque. O SQLite do IMDTravel fica no volume `sales-data`.
 
 ## Catálogo
 
