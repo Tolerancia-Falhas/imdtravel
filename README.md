@@ -108,6 +108,8 @@ bash ./cenario.sh normal 0 0 1
 
 A execução acima faz uma compra sem falhas e mostra o status HTTP, a duração e as contagens de assentos consumidos, vendas registradas e bônus creditados. Cada execução recria as dependências e reinicia o estoque. O SQLite do IMDTravel fica no volume `sales-data`.
 
+As [medições da BASELINE sob as falhas da Parte 2](tests/parte2/antes/README.md) incluem os parâmetros, as 25 respostas de compra e os totais por cenário.
+
 ## Catálogo
 
 Usamos o catálogo padrão: 3 voos × 7 dias, de `2026-12-01` a `2026-12-07`, com 20 assentos em cada par (voo, dia).

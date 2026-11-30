@@ -1,0 +1,39 @@
+
+== Cenário: normal
+   5 compras de IMD200 em 2026-12-05 para o usuário cen1795996619, uma a cada 1 s
+
+== Preparando: recriando AirlinesHub, Exchange e Fidelity
+   pronto: estoque reiniciado, IMDTravel reiniciado
+
+== Compras
+   nº   t(s)   status duração   resultado
+   1    +0     201    1.039125s valueBRL=2589.43  rate=5.5153
+   2    +1     201    0.848230s valueBRL=2589.43  rate=5.5153
+   3    +2     201    1.084088s valueBRL=2589.43  rate=5.5153
+   4    +3     201    0.922788s valueBRL=2589.43  rate=5.5153
+   5    +5     201    1.066771s valueBRL=2589.43  rate=5.5153
+
+== Balanço
+   compras respondidas com 201                  5 de 5
+   compras respondidas com 500                  0
+   assentos consumidos no AirlinesHub           5  (estoque 20 → 15)
+   vendas registradas no IMDTravel (/sales)     5
+   bônus creditados no Fidelity                 5
+
+   ✓ estoque, vendas e bônus batem
+
+== Caminho da compra cen1795996619-1 pelos logs (X-Correlation-Id)
+   23:57:17.949  airlineshub  requisicao.recebida  /flight?flight=IMD200&day=2026-12-05
+   23:57:17.976  airlineshub  resposta.enviada  ms=27  /flight?flight=IMD200&day=2026-12-05  status=200
+   23:57:17.977  imdtravel  airlineshub.flight  ms=73  status=200
+   23:57:17.980  exchange  requisicao.recebida  /convert
+   23:57:18.001  imdtravel  exchange.convert  ms=24  status=200
+   23:57:18.003  airlineshub  requisicao.recebida  /sell
+   23:57:18.662  airlineshub  resposta.enviada  ms=659  /sell  status=201
+   23:57:18.663  imdtravel  airlineshub.sell  ms=662  status=201
+   23:57:18.667  fidelity  requisicao.recebida  /bonus
+   23:57:18.716  fidelity  resposta.enviada  ms=50  /bonus  status=201
+   23:57:18.717  imdtravel  fidelity.bonus  ms=54  status=201
+   23:57:18.720  imdtravel  http.request  ms=818  /buyTicket  status=201
+   23:57:18.720  imdtravel  sales.record  ms=2
+   23:57:18Z  exchange  resposta.enviada  ms=21  /convert  status=200
