@@ -1,0 +1,21 @@
+Etapa 3 · Prazo total da compra (P1)
+Execução em 29/11/2026 no Docker Desktop para Windows.
+Prazo total de 5.000 ms e margem de resposta de 250 ms.
+
+python tests/parte2/prazo.py
+
+normal                  HTTP 201 em 1.179 s  cid=prazo-normal-f5a34540
+tempo                   HTTP 201 em 3.842 s  cid=prazo-tempo-375cdd7a
+tempo-longo             HTTP 504 em 4.753 s  cid=prazo-tempo-longo-f0842a50
+resposta                HTTP 201 em 1.015 s  cid=prazo-resposta-7dfdab38
+omissao                 HTTP 504 em 4.753 s  cid=prazo-omissao-68a7d452
+crash                   HTTP 500 em 0.817 s  cid=prazo-crash-15d7d8e5
+tempo-e-omissao         HTTP 504 em 4.755 s  cid=prazo-tempo-e-omissao-c4e43ec8
+exchange-pausado        HTTP 504 em 4.753 s  cid=prazo-exchange-pausado-05b276c2
+8 cenários confirmados em até 5 s.
+
+Verificações adicionais no ambiente de teste
+corpo-incompleto        HTTP 504 em 4.754 s  cid=prazo-corpo-incompleto
+sqlite-bloqueado        HTTP 504 em 4.753 s  cid=prazo-sqlite-bloqueado
+Após liberar o SQLite, não apareceu registro da compra do teste de bloqueio.
+bash ./testes.sh        40 verificações aprovadas, 0 falhas

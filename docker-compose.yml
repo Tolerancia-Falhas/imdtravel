@@ -57,6 +57,8 @@ services:
       AIRLINESHUB_URL: http://airlineshub:8080
       EXCHANGE_URL: http://exchange:8080
       FIDELITY_URL: http://fidelity:8080
+      PURCHASE_TIMEOUT_MS: ${PURCHASE_TIMEOUT_MS:-5000}
+      PURCHASE_RESPONSE_MARGIN_MS: ${PURCHASE_RESPONSE_MARGIN_MS:-250}
     ports:
       - "127.0.0.1:${IMDTRAVEL_HOST_PORT:-8080}:8080"
     volumes:

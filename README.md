@@ -2,7 +2,7 @@
 
 Trabalho da disciplina de Tolerância a Falhas (DIMAp/UFRN). A entrega da Parte 1 está na tag `BASELINE`. A Parte 2 começa com as imagens do professor que permitem injetar falhas nas dependências.
 
-O IMDTravel recebe o pedido de compra de uma passagem e faz quatro chamadas, sempre nesta ordem: consulta o voo no AirlinesHub (`GET /flight`), pega a taxa do dólar no Exchange (`GET /convert`), vende o assento no AirlinesHub (`POST /sell`) e credita os pontos no Fidelity (`POST /bonus`). Nós implementamos só o IMDTravel. Os outros três serviços são as imagens Docker fornecidas pelo professor. Como pede a especificação, esta versão não tem nenhum mecanismo de tolerância a falhas.
+O IMDTravel recebe o pedido de compra de uma passagem e faz quatro chamadas, sempre nesta ordem: consulta o voo no AirlinesHub (`GET /flight`), pega a taxa do dólar no Exchange (`GET /convert`), vende o assento no AirlinesHub (`POST /sell`) e credita os pontos no Fidelity (`POST /bonus`). Nós implementamos só o IMDTravel. Os outros três serviços são as imagens Docker fornecidas pelo professor.
 
 ## Equipe
 
@@ -18,7 +18,7 @@ O IMDTravel foi feito em **Python 3.14** e roda na imagem `python:3.14-slim`.
 |---|---|
 | FastAPI 0.165 | Cria as rotas e valida o pedido. Se faltar um campo, um valor vier vazio ou o JSON vier quebrado, a resposta é `400`. |
 | Uvicorn 0.54 | Servidor que roda a aplicação dentro do container. |
-| Requests 2.34 | Faz as chamadas aos outros três serviços. Usamos o padrão da biblioteca, sem timeout e sem nova tentativa, como a especificação pede. |
+| HTTPX 0.28.1 | Faz as chamadas assíncronas aos outros três serviços usando o tempo que resta para a compra. |
 | SQLite | Guarda as vendas num arquivo dentro do volume `sales-data`, sem precisar de outro container. |
 
 | Arquivo | O que faz |
@@ -51,7 +51,7 @@ curl http://localhost:8080/sales
 
 | Rota | O que faz |
 |---|---|
-| `POST /buyTicket` | Recebe `{ flight, day, user }`. Responde `201` com `transactionId`, `flight`, `day`, `user`, `valueUSD`, `valueBRL`, `rate`, `rateAsOf` e `bonus`. Responde `400` para pedido inválido, `404` para voo ou dia fora do catálogo, `409` quando o voo está esgotado e `500` quando alguma dependência falha. |
+| `POST /buyTicket` | Recebe `{ flight, day, user }`. Responde `201` com `transactionId`, `flight`, `day`, `user`, `valueUSD`, `valueBRL`, `rate`, `rateAsOf` e `bonus`. Responde `400` para pedido inválido, `404` para voo ou dia fora do catálogo, `409` para voo esgotado, `504` quando o prazo da compra se esgota e `500` para outras falhas. |
 | `GET /sales` | Lista as vendas gravadas, com `correlationId`, `transactionId`, voo, dia, usuário, valores e instante. |
 | `GET /health` | Responde `200` com `status` e `uptimeS` quando o banco de vendas está acessível, e `503` quando não está. |
 
@@ -76,6 +76,8 @@ O IMDTravel lê estas variáveis, já definidas no `docker-compose.yml`:
 | `EXCHANGE_URL` | `http://exchange:8080` |
 | `FIDELITY_URL` | `http://fidelity:8080` |
 | `SALES_DIR` | `/data` |
+| `PURCHASE_TIMEOUT_MS` | `5000`. Prazo total da compra em milissegundos, contado da entrada na aplicação. |
+| `PURCHASE_RESPONSE_MARGIN_MS` | `250`. Margem para emitir a resposta dentro do prazo quando o processamento é interrompido. |
 
 Se uma rede com inspeção TLS impedir o download das dependências, forneça o certificado raiz confiável da rede como segredo de build `pip_ca` em um `docker-compose.override.yml` local.
 
@@ -109,6 +111,22 @@ bash ./cenario.sh normal 0 0 1
 A execução acima faz uma compra sem falhas e mostra o status HTTP, a duração e as contagens de assentos consumidos, vendas registradas e bônus creditados. Cada execução recria as dependências e reinicia o estoque. O SQLite do IMDTravel fica no volume `sales-data`.
 
 As [medições da BASELINE sob as falhas da Parte 2](tests/parte2/antes/README.md) incluem os parâmetros, as 25 respostas de compra e os totais por cenário.
+
+### Prazo total da compra (P1)
+
+O IMDTravel usa um prazo único e um relógio monotônico desde a entrada de `POST /buyTicket`. Com os valores padrão, o processamento dispõe de até **4.750 ms**, e os **250 ms** restantes dão margem para enviar a resposta. As chamadas HTTP e a espera por bloqueios na escrita no SQLite recebem o saldo do mesmo prazo. Se ele se esgosta, o IMDTravel responde `504` com `{"error":"purchase-timeout"}` e mantém o `X-Correlation-Id`.
+
+Rode o teste com o Docker Desktop ativo, na pasta do projeto:
+
+```bash
+python tests/parte2/prazo.py
+```
+
+O teste sobe um ambiente Compose isolado, mede a resposta HTTP com `curl` e verifica o tempo tanto nas falhas individuais quanto em combinação e com o Exchange pausado. A medição ocorre no Docker para excluir a latência entre o Windows e a rede do Docker Desktop. [Saída da execução](tests/parte2/prazo.txt)
+
+| Propriedade | Estratégia e padrão | Código | Teste |
+|---|---|---|---|
+| P1 · Prazo total | Temporizador por compra, uma aplicação do [Watchdog (Hanmer, padrão 18)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). | [Middleware e chamadas HTTP](imdtravel/main.py), [espera pelo SQLite](imdtravel/sales.py) | [prazo.py](tests/parte2/prazo.py) |
 
 ## Catálogo
 

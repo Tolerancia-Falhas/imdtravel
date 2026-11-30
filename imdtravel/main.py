@@ -1,6 +1,7 @@
+import asyncio
 import json
 import sqlite3
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
@@ -8,11 +9,13 @@ from time import monotonic
 from typing import Any, Literal
 from uuid import uuid4
 
-import requests
+import httpx
 from fastapi import FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import load_settings
 from .logging import configure_logging, current_cid, log_event
@@ -89,76 +92,112 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     store = SalesStore(app.state.settings.sales_dir / "sales.sqlite3")
     store.initialize()
     app.state.sales_store = store
-    yield
+    async with httpx.AsyncClient() as client:
+        app.state.dependency_client = client
+        yield
 
 
 app = FastAPI(title="IMDTravel", lifespan=lifespan)
 app.state.settings = load_settings()
 
 
-@app.middleware("http")
-async def correlation_and_logging_middleware(
-    request: Request,
-    call_next: Callable[[Request], Awaitable[Response]],
-) -> Response:
-    cid = (request.headers.get("X-Correlation-Id") or "").strip() or str(uuid4())
-    request.state.correlation_id = cid
-    token = current_cid.set(cid)
-    started = monotonic()
-    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
-    error_name: str | None = None
-    error_detail: str | None = None
-    try:
-        response = await call_next(request)
-        status_code = response.status_code
-        response.headers["X-Correlation-Id"] = cid
-        return response
-    except Exception as exc:
-        error_name = type(exc).__name__
-        error_detail = str(exc)
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"error": "internal-error"},
-            headers={"X-Correlation-Id": cid},
-        )
-    finally:
-        log_event(
-            cid=cid,
-            event="http.request",
-            ms=round((monotonic() - started) * 1000),
-            method=request.method,
-            path=request.url.path,
-            status=status_code,
-            error=error_name,
-            detail=error_detail,
-        )
-        current_cid.reset(token)
+class RequestMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = monotonic()
+        request = Request(scope)
+        cid = (request.headers.get("X-Correlation-Id") or "").strip() or str(uuid4())
+        request.state.correlation_id = cid
+        token = current_cid.set(cid)
+        is_purchase = request.method == "POST" and request.url.path.rstrip("/") == "/buyTicket"
+        deadline: float | None = None
+        if is_purchase:
+            settings = request.app.state.settings
+            budget = (settings.purchase_timeout_ms - settings.purchase_response_margin_ms) / 1000
+            deadline = started + budget
+            request.state.purchase_deadline = deadline
+
+        response_status: int | None = None
+        error_name: str | None = None
+        error_detail: str | None = None
+
+        async def send_with_correlation(message: Message) -> None:
+            nonlocal response_status
+            if message["type"] == "http.response.start":
+                response_status = message["status"]
+                MutableHeaders(scope=message)["X-Correlation-Id"] = cid
+            await send(message)
+
+        try:
+            if deadline is None:
+                await self.app(scope, receive, send_with_correlation)
+            else:
+                async with asyncio.timeout(deadline - monotonic()):
+                    await self.app(scope, receive, send_with_correlation)
+        except Exception as exc:
+            error_name = type(exc).__name__
+            error_detail = str(exc)
+            if response_status is not None:
+                raise
+            timed_out = is_purchase and isinstance(exc, (TimeoutError, httpx.TimeoutException))
+            response = JSONResponse(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT if timed_out else status.HTTP_500_INTERNAL_SERVER_ERROR,
+                content={"error": "purchase-timeout" if timed_out else "internal-error"},
+            )
+            await response(scope, receive, send_with_correlation)
+        finally:
+            log_event(
+                cid=cid,
+                event="http.request",
+                ms=round((monotonic() - started) * 1000),
+                method=request.method,
+                path=request.url.path,
+                status=response_status or status.HTTP_500_INTERNAL_SERVER_ERROR,
+                error=error_name,
+                detail=error_detail,
+            )
+            current_cid.reset(token)
 
 
-def call_dependency(
+app.add_middleware(RequestMiddleware)
+
+
+async def call_dependency(
     *,
+    client: httpx.AsyncClient,
+    deadline: float,
     cid: str,
     event: str,
     method: str,
     url: str,
     params: dict[str, str] | None = None,
     json_body: dict[str, object] | None = None,
-) -> requests.Response:
+) -> httpx.Response:
     started = monotonic()
     status_code: int | None = None
     error_name: str | None = None
     error_detail: str | None = None
     try:
-        dep_response = requests.request(
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Prazo da compra expirado antes da chamada")
+        dep_response = await client.request(
             method,
             url,
             params=params,
             json=json_body,
             headers={"X-Correlation-Id": cid},
+            timeout=remaining,
         )
         status_code = dep_response.status_code
         return dep_response
-    except Exception as exc:
+    except (Exception, asyncio.CancelledError) as exc:
         error_name = type(exc).__name__
         error_detail = str(exc)
         raise
@@ -192,17 +231,22 @@ async def invalid_request(_request: Request, _error: RequestValidationError) -> 
         404: {"model": ErrorResponse, "description": "Voo ou dia não encontrado"},
         409: {"model": ErrorResponse, "description": "Assentos esgotados"},
         500: {"model": ErrorResponse, "description": "Falha em dependência ou erro interno"},
+        504: {"model": ErrorResponse, "description": "Prazo da compra esgotado"},
     },
 )
-def buy_ticket(
+async def buy_ticket(
     purchase: BuyTicketRequest,
     request: Request,
 ) -> JSONResponse:
     settings = request.app.state.settings
     correlation_id = request.state.correlation_id
+    client = request.app.state.dependency_client
+    deadline = request.state.purchase_deadline
 
     # 1. GET /flight (AirlinesHub) -> priceUSD e seatsAvailable
-    flight_response = call_dependency(
+    flight_response = await call_dependency(
+        client=client,
+        deadline=deadline,
         cid=correlation_id,
         event="airlineshub.flight",
         method="GET",
@@ -225,7 +269,9 @@ def buy_ticket(
         )
 
     # 2. GET /convert (Exchange) -> rate e asOf
-    exchange_response = call_dependency(
+    exchange_response = await call_dependency(
+        client=client,
+        deadline=deadline,
         cid=correlation_id,
         event="exchange.convert",
         method="GET",
@@ -241,7 +287,9 @@ def buy_ticket(
     bonus = int(price_usd.to_integral_value(rounding=ROUND_FLOOR))
 
     # 3. POST /sell (AirlinesHub) -> consome o assento e obtém transactionId
-    sell_response = call_dependency(
+    sell_response = await call_dependency(
+        client=client,
+        deadline=deadline,
         cid=correlation_id,
         event="airlineshub.sell",
         method="POST",
@@ -263,7 +311,9 @@ def buy_ticket(
     transaction_id = str(sell_data["transactionId"])
 
     # 4. POST /bonus (Fidelity) -> credita o bônus ao usuário
-    bonus_response = call_dependency(
+    bonus_response = await call_dependency(
+        client=client,
+        deadline=deadline,
         cid=correlation_id,
         event="fidelity.bonus",
         method="POST",
@@ -286,8 +336,8 @@ def buy_ticket(
     record_error: str | None = None
     record_detail: str | None = None
     try:
-        request.app.state.sales_store.record(sale)
-    except Exception as exc:
+        await asyncio.to_thread(request.app.state.sales_store.record, sale, deadline=deadline)
+    except (Exception, asyncio.CancelledError) as exc:
         record_error = type(exc).__name__
         record_detail = str(exc)
         raise

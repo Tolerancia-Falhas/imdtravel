@@ -3,6 +3,7 @@ from contextlib import closing
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from time import monotonic
 
 from pydantic import AwareDatetime, BaseModel, Field, field_serializer
 
@@ -45,8 +46,11 @@ class SalesStore:
                 """
             )
 
-    def record(self, sale: Sale) -> None:
-        with closing(self._connect("rw")) as connection, connection:
+    def record(self, sale: Sale, *, deadline: float) -> None:
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Prazo da compra expirado antes da gravação")
+        with closing(self._connect("rw", timeout=remaining)) as connection, connection:
             connection.execute(
                 """
                 INSERT INTO sales (
@@ -60,6 +64,8 @@ class SalesStore:
                     int(sale.value_brl * 100), sale.ts.isoformat(),
                 ),
             )
+            if monotonic() >= deadline:
+                raise TimeoutError("Prazo da compra expirado antes do commit")
 
     def list_sales(self) -> list[Sale]:
         with closing(self._connect("ro")) as connection:
@@ -85,5 +91,5 @@ class SalesStore:
         with closing(self._connect("ro")) as connection:
             connection.execute("SELECT id FROM sales LIMIT 1").fetchone()
 
-    def _connect(self, mode: str) -> sqlite3.Connection:
-        return sqlite3.connect(f"{self.path.as_uri()}?mode={mode}", uri=True)
+    def _connect(self, mode: str, *, timeout: float = 5.0) -> sqlite3.Connection:
+        return sqlite3.connect(f"{self.path.as_uri()}?mode={mode}", uri=True, timeout=timeout)
