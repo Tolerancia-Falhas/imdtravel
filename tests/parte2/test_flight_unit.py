@@ -190,10 +190,13 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
             )
             self.assertEqual(resp_a.status_code, 201)
             self.assertEqual(resp_a.json()["valueUSD"], 469.5)
+            self.assertIs(resp_a.json()["degraded"], False)
+            self.assertEqual(resp_a.json()["degradations"], [])
             self.assertEqual(self.sell_calls, 1)
             events_a = {e["event"]: e for e in self._events_for(cid_a)}
             self.assertNotIn("flight.cache_used", events_a)
-            self.assertNotIn("degradations", events_a["http.request"])
+            self.assertEqual(events_a["http.request"]["degradations"], [])
+            self.assertIs(events_a["http.request"]["degraded"], False)
 
             # (b) Falha de Tempo em /flight -> timeout dedicado + uso de cache + 201
             self.clock += 12.0
@@ -223,7 +226,7 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
                 headers={"X-Correlation-Id": cid_d},
             )
             self.assertEqual(resp_d.status_code, 504)
-            self.assertEqual(resp_d.json(), {"error": "flight-timeout"})
+            self.assertEqual(resp_d.json(), {"error": "flight-timeout", "degraded": False, "degradations": []})
             self.assertEqual(self.sell_calls, sell_before_d)
             self.assertEqual(len(client.get("/sales").json()), sales_before_d)
             events_d = {e["event"]: e for e in self._events_for(cid_d)}
@@ -240,7 +243,10 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
                 headers={"X-Correlation-Id": cid_sold},
             )
             self.assertEqual(resp_sold.status_code, 409)
-            self.assertEqual(resp_sold.json(), {"error": "sold-out"})
+            self.assertEqual(
+                resp_sold.json(),
+                {"error": "sold-out", "degraded": True, "degradations": [DEGRADATION_FLIGHT_CACHE]},
+            )
             self.seats[("IMD200", "2026-12-05")] = 18
 
             # (c) Cache vencido durante falha de Tempo -> 504 sem chamar POST /sell
@@ -254,7 +260,7 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
                 headers={"X-Correlation-Id": cid_c},
             )
             self.assertEqual(resp_c.status_code, 504)
-            self.assertEqual(resp_c.json(), {"error": "flight-timeout"})
+            self.assertEqual(resp_c.json(), {"error": "flight-timeout", "degraded": False, "degradations": []})
             self.assertEqual(self.sell_calls, sell_before_c)
             self.assertEqual(len(client.get("/sales").json()), sales_before_c)
             events_c = {e["event"]: e for e in self._events_for(cid_c)}
@@ -275,7 +281,7 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
                 headers={"X-Correlation-Id": cid_404},
             )
             self.assertEqual(resp_404.status_code, 404)
-            self.assertEqual(resp_404.json(), {"error": "not-found"})
+            self.assertEqual(resp_404.json(), {"error": "not-found", "degraded": False, "degradations": []})
             self.assertEqual(self.sell_calls, sell_before_404)
 
 

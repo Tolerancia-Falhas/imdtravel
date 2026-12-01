@@ -120,7 +120,7 @@ def scenario_c_invalid_empty_cache() -> None:
         cid = f"cambio-c-{i}-{uuid4().hex[:6]}"
         code, seconds, body = buy_ticket(cid, f"user-c-{i}")
         print(f"  compra {i}: HTTP {code} em {seconds:.3f}s  body={body}", flush=True)
-        if code != 500 or body != {"error": "exchange-rate-unavailable"}:
+        if code != 500 or body.get("error") != "exchange-rate-unavailable":
             raise AssertionError(f"(c) esperava 500 exchange-rate-unavailable, obtido {code} {body}")
         events = get_logs_for_cid(cid)
         by_event = {e.get("event"): e for e in events if e.get("svc") == "imdtravel"}
@@ -245,7 +245,7 @@ def scenario_d_invalid_expired_cache() -> None:
         cid_d = f"cambio-d-{i}-{uuid4().hex[:6]}"
         code_d, sec_d, body_d = buy_ticket(cid_d, f"user-d-{i}")
         print(f"  compra {i}: HTTP {code_d} em {sec_d:.3f}s  body={body_d}", flush=True)
-        if code_d != 500 or body_d != {"error": "exchange-rate-unavailable"}:
+        if code_d != 500 or body_d.get("error") != "exchange-rate-unavailable":
             raise AssertionError(f"(d) esperava 500 exchange-rate-unavailable, obtido {code_d} {body_d}")
         events_d = {e.get("event"): e for e in get_logs_for_cid(cid_d) if e.get("svc") == "imdtravel"}
         cache_evt = events_d.get("exchange.cache_unavailable")

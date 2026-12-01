@@ -274,7 +274,10 @@ class BuyTicketExchangeFlowTests(unittest.TestCase):
                     headers={"X-Correlation-Id": cid},
                 )
                 self.assertEqual(resp.status_code, 500)
-                self.assertEqual(resp.json(), {"error": "exchange-rate-unavailable"})
+                self.assertEqual(
+                    resp.json(),
+                    {"error": "exchange-rate-unavailable", "degraded": False, "degradations": []},
+                )
                 events = {e["event"]: e for e in self._events_for(cid)}
                 self.assertIn("exchange.invalid_rate", events)
                 self.assertIn("exchange.cache_unavailable", events)
@@ -297,11 +300,14 @@ class BuyTicketExchangeFlowTests(unittest.TestCase):
             body_a = resp_a.json()
             self.assertEqual(body_a["rate"], 5.5)
             self.assertEqual(body_a["valueBRL"], 2200.0)
+            self.assertIs(body_a["degraded"], False)
+            self.assertEqual(body_a["degradations"], [])
             self.assertEqual(self.sell_calls, 1)
             self.assertEqual(len(client.get("/sales").json()), 1)
             events_a = {e["event"]: e for e in self._events_for(cid_a)}
             self.assertNotIn("exchange.cache_used", events_a)
-            self.assertNotIn("degradations", events_a["http.request"])
+            self.assertEqual(events_a["http.request"]["degradations"], [])
+            self.assertIs(events_a["http.request"]["degraded"], False)
 
             # (b) Taxa inválida com cache recente (10s <= 30s): 201 com taxa do cache e degradação marcada
             self.clock += timedelta(seconds=10)
@@ -356,7 +362,10 @@ class BuyTicketExchangeFlowTests(unittest.TestCase):
                 headers={"X-Correlation-Id": cid_d},
             )
             self.assertEqual(resp_d.status_code, 500)
-            self.assertEqual(resp_d.json(), {"error": "exchange-rate-unavailable"})
+            self.assertEqual(
+                resp_d.json(),
+                {"error": "exchange-rate-unavailable", "degraded": False, "degradations": []},
+            )
             self.assertEqual(self.seats, seats_before_d)
             self.assertEqual(self.sell_calls, sell_before_d)
             self.assertEqual(len(client.get("/sales").json()), sales_before_d)

@@ -36,6 +36,8 @@ from .logging import configure_logging, current_cid, log_event
 from .sales import Sale, SalesStore
 
 CENT = Decimal("0.01")
+DEGRADATION_SELL_OMISSION = "sell-confirmation-unknown"
+SELL_RESPONSE_MARGIN_S = 0.15
 
 configure_logging()
 
@@ -84,6 +86,26 @@ class BuyTicketResponse(BaseModel):
     rate: Decimal
     rate_as_of: str = Field(serialization_alias="rateAsOf")
     bonus: int
+    degraded: bool
+    degradations: list[str]
+
+    @field_serializer("value_usd", "value_brl", "rate", when_used="json")
+    def serialize_decimal(self, value: Decimal) -> float:
+        return float(value)
+
+
+class BuyTicketUncertainResponse(BaseModel):
+    status: Literal["unknown"] = "unknown"
+    flight: str
+    day: str
+    user: str
+    value_usd: Decimal = Field(serialization_alias="valueUSD")
+    value_brl: Decimal = Field(serialization_alias="valueBRL")
+    rate: Decimal
+    rate_as_of: str = Field(serialization_alias="rateAsOf")
+    message: str
+    degraded: Literal[True] = True
+    degradations: list[str]
 
     @field_serializer("value_usd", "value_brl", "rate", when_used="json")
     def serialize_decimal(self, value: Decimal) -> float:
@@ -92,6 +114,23 @@ class BuyTicketResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: str
+    degraded: bool | None = None
+    degradations: list[str] | None = None
+
+
+def _purchase_error_response(
+    status_code: int,
+    error: str,
+    degradations: list[str],
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "error": error,
+            "degraded": bool(degradations),
+            "degradations": list(degradations),
+        },
+    )
 
 
 class HealthResponse(BaseModel):
@@ -142,6 +181,7 @@ class RequestMiddleware:
             budget = (settings.purchase_timeout_ms - settings.purchase_response_margin_ms) / 1000
             deadline = started + budget
             request.state.purchase_deadline = deadline
+            request.state.degradations = []
 
         response_status: int | None = None
         error_name: str | None = None
@@ -166,9 +206,16 @@ class RequestMiddleware:
             if response_status is not None:
                 raise
             timed_out = is_purchase and isinstance(exc, (TimeoutError, httpx.TimeoutException))
+            degradations = list(getattr(request.state, "degradations", []))
+            error_payload: dict[str, Any] = {
+                "error": "purchase-timeout" if timed_out else "internal-error",
+            }
+            if is_purchase:
+                error_payload["degraded"] = bool(degradations)
+                error_payload["degradations"] = degradations
             response = JSONResponse(
                 status_code=status.HTTP_504_GATEWAY_TIMEOUT if timed_out else status.HTTP_500_INTERNAL_SERVER_ERROR,
-                content={"error": "purchase-timeout" if timed_out else "internal-error"},
+                content=error_payload,
             )
             await response(scope, receive, send_with_correlation)
         finally:
@@ -180,7 +227,8 @@ class RequestMiddleware:
                 method=request.method,
                 path=request.url.path,
                 status=response_status or status.HTTP_500_INTERNAL_SERVER_ERROR,
-                degradations=degradations or None,
+                degraded=bool(degradations) if is_purchase else None,
+                degradations=list(degradations) if is_purchase else None,
                 error=error_name,
                 detail=error_detail,
             )
@@ -289,9 +337,10 @@ async def resolve_flight_price(
     else:
         if flight_response.status_code == status.HTTP_404_NOT_FOUND:
             cache.invalidate(flight, day)
-            return None, JSONResponse(
-                status_code=status.HTTP_404_NOT_FOUND,
-                content={"error": "not-found"},
+            return None, _purchase_error_response(
+                status.HTTP_404_NOT_FOUND,
+                "not-found",
+                degradations,
             )
         if flight_response.status_code != status.HTTP_200_OK:
             failure_reason = f"http-status-{flight_response.status_code}"
@@ -303,9 +352,10 @@ async def resolve_flight_price(
             else:
                 cache.update(flight, day, quote.price_usd)
                 if quote.seats_available <= 0:
-                    return None, JSONResponse(
-                        status_code=status.HTTP_409_CONFLICT,
-                        content={"error": "sold-out"},
+                    return None, _purchase_error_response(
+                        status.HTTP_409_CONFLICT,
+                        "sold-out",
+                        degradations,
                     )
                 return quote.price_usd, None
 
@@ -345,13 +395,15 @@ async def resolve_flight_price(
         cachedAt=lookup.entry.cached_at_iso if lookup.entry is not None else None,
     )
     if timed_out:
-        return None, JSONResponse(
-            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-            content={"error": "flight-timeout"},
+        return None, _purchase_error_response(
+            status.HTTP_504_GATEWAY_TIMEOUT,
+            "flight-timeout",
+            degradations,
         )
-    return None, JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"error": "flight-unavailable"},
+    return None, _purchase_error_response(
+        status.HTTP_500_INTERNAL_SERVER_ERROR,
+        "flight-unavailable",
+        degradations,
     )
 
 
@@ -441,8 +493,192 @@ async def resolve_exchange_quote(
     return None
 
 
+async def execute_sell(
+    *,
+    client: httpx.AsyncClient,
+    deadline: float,
+    cid: str,
+    purchase: BuyTicketRequest,
+    value_usd: Decimal,
+    value_brl: Decimal,
+    rate: Decimal,
+    rate_as_of: str,
+    settings: Settings,
+    degradations: list[str],
+) -> tuple[str | None, JSONResponse | None]:
+    """Executa POST /sell uma única vez (sem retry — P3).
+
+    Retorna (transaction_id, None) somente quando POST /sell confirma 201.
+    Em falha de omissão/timeout/erro pós-envio, retorna (None, resposta 200)
+    com degraded=true e DEGRADATION_SELL_OMISSION, sem repetir POST /sell,
+    sem chamar POST /bonus e sem gravar venda confirmada em /sales.
+    """
+    now = monotonic()
+    remaining_purchase = deadline - now
+    sell_budget = min(settings.sell_timeout_ms / 1000, remaining_purchase - SELL_RESPONSE_MARGIN_S)
+    if sell_budget <= 0:
+        raise TimeoutError("Prazo da compra expirado antes de enviar POST /sell")
+
+    sell_deadline = now + sell_budget
+    sell_started = now
+    omission_reason: str | None = None
+    omission_detail: str | None = None
+
+    try:
+        async with asyncio.timeout(sell_budget):
+            sell_response = await call_dependency(
+                client=client,
+                deadline=sell_deadline,
+                cid=cid,
+                event="airlineshub.sell",
+                method="POST",
+                url=f"{settings.airlineshub_url.rstrip('/')}/sell",
+                json_body={"flight": purchase.flight, "day": purchase.day},
+            )
+    except httpx.ConnectError:
+        return None, _purchase_error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "sell-unavailable",
+            degradations,
+        )
+    except (TimeoutError, httpx.TimeoutException) as exc:
+        omission_reason = "sell-timeout"
+        omission_detail = str(exc) or f"Sem confirmação de POST /sell em {round(sell_budget * 1000)} ms"
+    except httpx.HTTPError as exc:
+        omission_reason = f"sell-{type(exc).__name__.lower()}"
+        omission_detail = str(exc)
+    else:
+        if sell_response.status_code == status.HTTP_409_CONFLICT:
+            return None, _purchase_error_response(
+                status.HTTP_409_CONFLICT,
+                "sold-out",
+                degradations,
+            )
+        if sell_response.status_code == status.HTTP_404_NOT_FOUND:
+            return None, _purchase_error_response(
+                status.HTTP_404_NOT_FOUND,
+                "not-found",
+                degradations,
+            )
+        if sell_response.status_code == status.HTTP_201_CREATED:
+            try:
+                sell_data = sell_response.json()
+                tx_id = sell_data.get("transactionId") if isinstance(sell_data, dict) else None
+                if not isinstance(tx_id, str) or not tx_id.strip():
+                    raise ValueError("transactionId ausente ou inválido na resposta de /sell")
+            except Exception as exc:
+                omission_reason = "sell-invalid-response"
+                omission_detail = str(exc)
+            else:
+                return tx_id, None
+        else:
+            omission_reason = f"sell-http-{sell_response.status_code}"
+            omission_detail = f"Status inesperado de POST /sell: {sell_response.status_code}"
+
+    degradations.append(DEGRADATION_SELL_OMISSION)
+    log_event(
+        cid=cid,
+        event="airlineshub.sell.omission",
+        ms=round((monotonic() - sell_started) * 1000),
+        flight=purchase.flight,
+        day=purchase.day,
+        user=purchase.user,
+        reason=omission_reason,
+        detail=omission_detail,
+        degradation=DEGRADATION_SELL_OMISSION,
+        degradations=list(degradations),
+    )
+    uncertain = BuyTicketUncertainResponse(
+        flight=purchase.flight,
+        day=purchase.day,
+        user=purchase.user,
+        value_usd=value_usd,
+        value_brl=value_brl,
+        rate=rate,
+        rate_as_of=rate_as_of,
+        message=(
+            "Não foi possível confirmar se o assento foi vendido no AirlinesHub "
+            "(falha de omissão na confirmação). A venda não foi repetida para evitar cobrança dupla."
+        ),
+        degradations=list(degradations),
+    )
+    return None, DecimalJSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=uncertain.model_dump(by_alias=True),
+    )
+
+
+async def finalize_confirmed_sale(
+    *,
+    client: httpx.AsyncClient,
+    sales_store: SalesStore,
+    deadline: float,
+    cid: str,
+    settings: Settings,
+    purchase: BuyTicketRequest,
+    transaction_id: str,
+    value_usd: Decimal,
+    value_brl: Decimal,
+    bonus: int,
+    degradations: list[str],
+) -> None:
+    """Ponto de integração pós-confirmação de POST /sell (201).
+
+    Etapa 6: credita o bônus em POST /bonus e persiste a venda confirmada no SQLite.
+    Etapa 7: substituir/estender este ponto para persistir a venda + bônus pendente
+    na mesma transação SQLite e despachar o crédito de bônus de forma assíncrona.
+    """
+    _ = degradations  # disponível para a Etapa 7 registrar degradação de bônus pendente
+
+    # 4. POST /bonus (Fidelity) -> credita o bônus ao usuário
+    bonus_response = await call_dependency(
+        client=client,
+        deadline=deadline,
+        cid=cid,
+        event="fidelity.bonus",
+        method="POST",
+        url=f"{settings.fidelity_url.rstrip('/')}/bonus",
+        json_body={"user": purchase.user, "bonus": bonus},
+    )
+    bonus_response.raise_for_status()
+
+    # Persiste a venda no SQLite
+    sale = Sale(
+        correlation_id=cid,
+        transaction_id=transaction_id,
+        flight=purchase.flight,
+        day=date.fromisoformat(purchase.day),
+        user=purchase.user,
+        value_usd=value_usd,
+        value_brl=value_brl,
+    )
+    record_started = monotonic()
+    record_error: str | None = None
+    record_detail: str | None = None
+    try:
+        await asyncio.to_thread(sales_store.record, sale, deadline=deadline)
+    except (Exception, asyncio.CancelledError) as exc:
+        record_error = type(exc).__name__
+        record_detail = str(exc)
+        raise
+    finally:
+        log_event(
+            cid=cid,
+            event="sales.record",
+            ms=round((monotonic() - record_started) * 1000),
+            transactionId=transaction_id,
+            flight=purchase.flight,
+            day=purchase.day,
+            user=purchase.user,
+            error=record_error,
+            detail=record_detail,
+        )
+
+
 @app.exception_handler(RequestValidationError)
-async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
+async def invalid_request(request: Request, _error: RequestValidationError) -> JSONResponse:
+    if request.method == "POST" and request.url.path.rstrip("/") == "/buyTicket":
+        return _purchase_error_response(status.HTTP_400_BAD_REQUEST, "invalid-request", [])
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,
         content={"error": "invalid-request"},
@@ -454,6 +690,7 @@ async def invalid_request(_request: Request, _error: RequestValidationError) -> 
     status_code=status.HTTP_201_CREATED,
     response_model=BuyTicketResponse,
     responses={
+        200: {"model": BuyTicketUncertainResponse, "description": "Resultado da venda desconhecido (omissão em /sell)"},
         400: {"model": ErrorResponse, "description": "Pedido inválido"},
         404: {"model": ErrorResponse, "description": "Voo ou dia não encontrado"},
         409: {"model": ErrorResponse, "description": "Assentos esgotados"},
@@ -469,8 +706,7 @@ async def buy_ticket(
     correlation_id = request.state.correlation_id
     client = request.app.state.dependency_client
     deadline = request.state.purchase_deadline
-    degradations: list[str] = []
-    request.state.degradations = degradations
+    degradations: list[str] = request.state.degradations
 
     # 1. GET /flight (AirlinesHub) -> preço por (flight, day) com timeout dedicado e fallback em cache
     price_usd, flight_error_response = await resolve_flight_price(
@@ -484,9 +720,10 @@ async def buy_ticket(
         degradations=degradations,
     )
     if flight_error_response is not None or price_usd is None:
-        return flight_error_response or JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"error": "flight-unavailable"},
+        return flight_error_response or _purchase_error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "flight-unavailable",
+            degradations,
         )
 
     # 2. GET /convert (Exchange) -> validação rigorosa e fallback controlado em cache
@@ -499,9 +736,10 @@ async def buy_ticket(
         degradations=degradations,
     )
     if quote is None:
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={"error": "exchange-rate-unavailable"},
+        return _purchase_error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "exchange-rate-unavailable",
+            degradations,
         )
     rate = quote.rate
     rate_as_of = quote.as_of
@@ -510,73 +748,40 @@ async def buy_ticket(
     value_brl = (price_usd * rate).quantize(CENT, rounding=ROUND_HALF_UP)
     bonus = int(price_usd.to_integral_value(rounding=ROUND_FLOOR))
 
-    # 3. POST /sell (AirlinesHub) -> consome o assento e obtém transactionId
-    sell_response = await call_dependency(
+    # 3. POST /sell (AirlinesHub) -> tentativa única (sem retry — P3)
+    transaction_id, sell_early_response = await execute_sell(
         client=client,
         deadline=deadline,
         cid=correlation_id,
-        event="airlineshub.sell",
-        method="POST",
-        url=f"{settings.airlineshub_url.rstrip('/')}/sell",
-        json_body={"flight": purchase.flight, "day": purchase.day},
-    )
-    if sell_response.status_code == status.HTTP_409_CONFLICT:
-        return JSONResponse(
-            status_code=status.HTTP_409_CONFLICT,
-            content={"error": "sold-out"},
-        )
-    if sell_response.status_code == status.HTTP_404_NOT_FOUND:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content={"error": "not-found"},
-        )
-    sell_response.raise_for_status()
-    sell_data = sell_response.json()
-    transaction_id = str(sell_data["transactionId"])
-
-    # 4. POST /bonus (Fidelity) -> credita o bônus ao usuário
-    bonus_response = await call_dependency(
-        client=client,
-        deadline=deadline,
-        cid=correlation_id,
-        event="fidelity.bonus",
-        method="POST",
-        url=f"{settings.fidelity_url.rstrip('/')}/bonus",
-        json_body={"user": purchase.user, "bonus": bonus},
-    )
-    bonus_response.raise_for_status()
-
-    # Persiste a venda no SQLite somente após o sucesso de POST /bonus
-    sale = Sale(
-        correlation_id=correlation_id,
-        transaction_id=transaction_id,
-        flight=purchase.flight,
-        day=date.fromisoformat(purchase.day),
-        user=purchase.user,
+        purchase=purchase,
         value_usd=value_usd,
         value_brl=value_brl,
+        rate=rate,
+        rate_as_of=rate_as_of,
+        settings=settings,
+        degradations=degradations,
     )
-    record_started = monotonic()
-    record_error: str | None = None
-    record_detail: str | None = None
-    try:
-        await asyncio.to_thread(request.app.state.sales_store.record, sale, deadline=deadline)
-    except (Exception, asyncio.CancelledError) as exc:
-        record_error = type(exc).__name__
-        record_detail = str(exc)
-        raise
-    finally:
-        log_event(
-            cid=correlation_id,
-            event="sales.record",
-            ms=round((monotonic() - record_started) * 1000),
-            transactionId=transaction_id,
-            flight=purchase.flight,
-            day=purchase.day,
-            user=purchase.user,
-            error=record_error,
-            detail=record_detail,
+    if sell_early_response is not None or transaction_id is None:
+        return sell_early_response or _purchase_error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "sell-unavailable",
+            degradations,
         )
+
+    # 4. Pós-confirmação de POST /sell (201): ponto isolado para a Etapa 7
+    await finalize_confirmed_sale(
+        client=client,
+        sales_store=request.app.state.sales_store,
+        deadline=deadline,
+        cid=correlation_id,
+        settings=settings,
+        purchase=purchase,
+        transaction_id=transaction_id,
+        value_usd=value_usd,
+        value_brl=value_brl,
+        bonus=bonus,
+        degradations=degradations,
+    )
 
     ticket = BuyTicketResponse(
         transaction_id=transaction_id,
@@ -588,6 +793,8 @@ async def buy_ticket(
         rate=rate,
         rate_as_of=rate_as_of,
         bonus=bonus,
+        degraded=bool(degradations),
+        degradations=list(degradations),
     )
     return DecimalJSONResponse(
         status_code=status.HTTP_201_CREATED,

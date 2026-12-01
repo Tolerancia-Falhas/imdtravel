@@ -160,7 +160,7 @@ def scenarios_a_b_and_d() -> None:
     cid_d = f"voo-d-{uuid4().hex[:6]}"
     code_d, sec_d, body_d = buy_ticket(cid_d, flight=FLIGHT, day=DAY_B, user="user-d")
     print(f"  (d) outra data ({DAY_B}): HTTP {code_d} em {sec_d:.3f}s  body={body_d}", flush=True)
-    if code_d != 504 or body_d != {"error": "flight-timeout"}:
+    if code_d != 504 or body_d.get("error") != "flight-timeout":
         raise AssertionError(f"(d) esperava 504 flight-timeout, obtido {code_d} {body_d}")
     events_d = {e.get("event"): e for e in get_logs_for_cid(cid_d) if e.get("svc") == "imdtravel"}
     if "flight.timeout" not in events_d:
@@ -208,7 +208,7 @@ def scenario_c_expired_cache() -> None:
     cid_c = f"voo-c-{uuid4().hex[:6]}"
     code_c, sec_c, body_c = buy_ticket(cid_c, flight=FLIGHT, day=DAY_A, user="user-c")
     print(f"  (c) cache vencido: HTTP {code_c} em {sec_c:.3f}s  body={body_c}", flush=True)
-    if code_c != 504 or body_c != {"error": "flight-timeout"}:
+    if code_c != 504 or body_c.get("error") != "flight-timeout":
         raise AssertionError(f"(c) esperava 504 flight-timeout, obtido {code_c} {body_c}")
     events_c = {e.get("event"): e for e in get_logs_for_cid(cid_c) if e.get("svc") == "imdtravel"}
     if "flight.timeout" not in events_c:
