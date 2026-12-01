@@ -16,6 +16,8 @@ class Settings:
     exchange_rate_min: Decimal = Decimal("5.0")
     exchange_rate_max: Decimal = Decimal("6.0")
     exchange_cache_max_age_sec: float = 60.0
+    flight_timeout_ms: int = 1500
+    flight_cache_max_age_sec: float = 300.0
 
 
 def _parse_decimal_env(name: str, default: str) -> Decimal:
@@ -50,6 +52,19 @@ def load_settings() -> Settings:
             "Configuração inválida: EXCHANGE_CACHE_MAX_AGE_SEC deve ser finito e maior que 0"
         )
 
+    effective_budget_ms = purchase_timeout_ms - purchase_response_margin_ms
+    flight_timeout_ms = int(os.getenv("FLIGHT_TIMEOUT_MS", "1500"))
+    if not 0 < flight_timeout_ms <= effective_budget_ms:
+        raise ValueError(
+            "Configuração inválida: 0 < FLIGHT_TIMEOUT_MS <= PURCHASE_TIMEOUT_MS - PURCHASE_RESPONSE_MARGIN_MS"
+        )
+
+    flight_cache_max_age_sec = float(os.getenv("FLIGHT_CACHE_MAX_AGE_SEC", "300"))
+    if not (math.isfinite(flight_cache_max_age_sec) and flight_cache_max_age_sec > 0):
+        raise ValueError(
+            "Configuração inválida: FLIGHT_CACHE_MAX_AGE_SEC deve ser finito e maior que 0"
+        )
+
     return Settings(
         airlineshub_url=os.getenv("AIRLINESHUB_URL", "http://airlineshub:8080"),
         exchange_url=os.getenv("EXCHANGE_URL", "http://exchange:8080"),
@@ -60,4 +75,6 @@ def load_settings() -> Settings:
         exchange_rate_min=exchange_rate_min,
         exchange_rate_max=exchange_rate_max,
         exchange_cache_max_age_sec=exchange_cache_max_age_sec,
+        flight_timeout_ms=flight_timeout_ms,
+        flight_cache_max_age_sec=flight_cache_max_age_sec,
     )

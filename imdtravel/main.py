@@ -26,6 +26,12 @@ from .exchange import (
     parse_exchange_json,
     validate_exchange_payload,
 )
+from .flight import (
+    DEGRADATION_FLIGHT_CACHE,
+    FlightPriceCache,
+    InvalidFlightResponse,
+    parse_flight_payload,
+)
 from .logging import configure_logging, current_cid, log_event
 from .sales import Sale, SalesStore
 
@@ -102,6 +108,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.sales_store = store
     app.state.exchange_cache = ExchangeRateCache(
         max_age_sec=app.state.settings.exchange_cache_max_age_sec,
+    )
+    app.state.flight_cache = FlightPriceCache(
+        max_age_sec=app.state.settings.flight_cache_max_age_sec,
     )
     async with httpx.AsyncClient() as client:
         app.state.dependency_client = client
@@ -227,6 +236,125 @@ async def call_dependency(
         )
 
 
+async def resolve_flight_price(
+    *,
+    client: httpx.AsyncClient,
+    deadline: float,
+    cid: str,
+    flight: str,
+    day: str,
+    settings: Settings,
+    cache: FlightPriceCache,
+    degradations: list[str],
+) -> tuple[Decimal | None, JSONResponse | None]:
+    failure_reason: str | None = None
+    timed_out = False
+
+    now = monotonic()
+    remaining_purchase = deadline - now
+    if remaining_purchase <= 0:
+        raise TimeoutError("Prazo da compra expirado antes da consulta de voo")
+
+    flight_budget = min(remaining_purchase, settings.flight_timeout_ms / 1000)
+    flight_deadline = now + flight_budget
+    call_started = now
+
+    try:
+        async with asyncio.timeout(flight_budget):
+            flight_response = await call_dependency(
+                client=client,
+                deadline=flight_deadline,
+                cid=cid,
+                event="airlineshub.flight",
+                method="GET",
+                url=f"{settings.airlineshub_url.rstrip('/')}/flight",
+                params={"flight": flight, "day": day},
+            )
+    except (TimeoutError, httpx.TimeoutException):
+        if deadline - monotonic() <= 0:
+            raise
+        timed_out = True
+        failure_reason = "flight-timeout"
+        log_event(
+            cid=cid,
+            event="flight.timeout",
+            ms=round((monotonic() - call_started) * 1000),
+            flight=flight,
+            day=day,
+            timeoutMs=round(flight_budget * 1000),
+            remainingMs=round(max(0.0, (deadline - monotonic()) * 1000)),
+        )
+    except httpx.HTTPError as exc:
+        failure_reason = f"flight-{type(exc).__name__.lower()}"
+    else:
+        if flight_response.status_code == status.HTTP_404_NOT_FOUND:
+            cache.invalidate(flight, day)
+            return None, JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={"error": "not-found"},
+            )
+        if flight_response.status_code != status.HTTP_200_OK:
+            failure_reason = f"http-status-{flight_response.status_code}"
+        else:
+            try:
+                quote = parse_flight_payload(flight_response.text, flight=flight, day=day)
+            except InvalidFlightResponse as exc:
+                failure_reason = exc.reason
+            else:
+                cache.update(flight, day, quote.price_usd)
+                if quote.seats_available <= 0:
+                    return None, JSONResponse(
+                        status_code=status.HTTP_409_CONFLICT,
+                        content={"error": "sold-out"},
+                    )
+                return quote.price_usd, None
+
+    if deadline - monotonic() <= 0:
+        raise TimeoutError("Prazo da compra expirado antes do fallback de voo")
+
+    lookup_started = monotonic()
+    lookup = cache.get_usable(flight, day)
+    lookup_ms = round((monotonic() - lookup_started) * 1000)
+    if lookup.status == "hit" and lookup.entry is not None:
+        degradations.append(DEGRADATION_FLIGHT_CACHE)
+        log_event(
+            cid=cid,
+            event="flight.cache_used",
+            ms=lookup_ms,
+            flight=flight,
+            day=day,
+            reason=failure_reason,
+            priceUSD=float(lookup.entry.price_usd),
+            cachedAt=lookup.entry.cached_at_iso,
+            ageSec=lookup.age_sec,
+            maxAgeSec=cache.max_age_sec,
+            degradation=DEGRADATION_FLIGHT_CACHE,
+        )
+        return lookup.entry.price_usd, None
+
+    log_event(
+        cid=cid,
+        event="flight.cache_unavailable",
+        ms=lookup_ms,
+        flight=flight,
+        day=day,
+        reason=failure_reason,
+        cacheStatus=lookup.status,
+        ageSec=lookup.age_sec,
+        maxAgeSec=cache.max_age_sec,
+        cachedAt=lookup.entry.cached_at_iso if lookup.entry is not None else None,
+    )
+    if timed_out:
+        return None, JSONResponse(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            content={"error": "flight-timeout"},
+        )
+    return None, JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"error": "flight-unavailable"},
+    )
+
+
 async def resolve_exchange_quote(
     *,
     client: httpx.AsyncClient,
@@ -344,29 +472,21 @@ async def buy_ticket(
     degradations: list[str] = []
     request.state.degradations = degradations
 
-    # 1. GET /flight (AirlinesHub) -> priceUSD e seatsAvailable
-    flight_response = await call_dependency(
+    # 1. GET /flight (AirlinesHub) -> preço por (flight, day) com timeout dedicado e fallback em cache
+    price_usd, flight_error_response = await resolve_flight_price(
         client=client,
         deadline=deadline,
         cid=correlation_id,
-        event="airlineshub.flight",
-        method="GET",
-        url=f"{settings.airlineshub_url.rstrip('/')}/flight",
-        params={"flight": purchase.flight, "day": purchase.day},
+        flight=purchase.flight,
+        day=purchase.day,
+        settings=settings,
+        cache=request.app.state.flight_cache,
+        degradations=degradations,
     )
-    if flight_response.status_code == status.HTTP_404_NOT_FOUND:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content={"error": "not-found"},
-        )
-    flight_response.raise_for_status()
-    flight_data = flight_response.json(parse_float=Decimal)
-    price_usd = Decimal(flight_data["priceUSD"])
-    seats_available = int(flight_data["seatsAvailable"])
-    if seats_available <= 0:
-        return JSONResponse(
-            status_code=status.HTTP_409_CONFLICT,
-            content={"error": "sold-out"},
+    if flight_error_response is not None or price_usd is None:
+        return flight_error_response or JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"error": "flight-unavailable"},
         )
 
     # 2. GET /convert (Exchange) -> validação rigorosa e fallback controlado em cache
