@@ -1,5 +1,7 @@
+import math
 import os
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
@@ -11,6 +13,20 @@ class Settings:
     sales_dir: Path
     purchase_timeout_ms: int = 5000
     purchase_response_margin_ms: int = 250
+    exchange_rate_min: Decimal = Decimal("5.0")
+    exchange_rate_max: Decimal = Decimal("6.0")
+    exchange_cache_max_age_sec: float = 60.0
+
+
+def _parse_decimal_env(name: str, default: str) -> Decimal:
+    raw = os.getenv(name, default)
+    try:
+        value = Decimal(raw)
+    except InvalidOperation as exc:
+        raise ValueError(f"Configuração inválida: {name}={raw!r} não é um decimal válido") from exc
+    if not value.is_finite():
+        raise ValueError(f"Configuração inválida: {name} deve ser finito")
+    return value
 
 
 def load_settings() -> Settings:
@@ -20,6 +36,20 @@ def load_settings() -> Settings:
         raise ValueError(
             "Configuração inválida: 0 < PURCHASE_RESPONSE_MARGIN_MS < PURCHASE_TIMEOUT_MS <= 5000"
         )
+
+    exchange_rate_min = _parse_decimal_env("EXCHANGE_RATE_MIN", "5.0")
+    exchange_rate_max = _parse_decimal_env("EXCHANGE_RATE_MAX", "6.0")
+    if not (Decimal("0") < exchange_rate_min <= exchange_rate_max):
+        raise ValueError(
+            "Configuração inválida: 0 < EXCHANGE_RATE_MIN <= EXCHANGE_RATE_MAX"
+        )
+
+    exchange_cache_max_age_sec = float(os.getenv("EXCHANGE_CACHE_MAX_AGE_SEC", "60"))
+    if not (math.isfinite(exchange_cache_max_age_sec) and exchange_cache_max_age_sec > 0):
+        raise ValueError(
+            "Configuração inválida: EXCHANGE_CACHE_MAX_AGE_SEC deve ser finito e maior que 0"
+        )
+
     return Settings(
         airlineshub_url=os.getenv("AIRLINESHUB_URL", "http://airlineshub:8080"),
         exchange_url=os.getenv("EXCHANGE_URL", "http://exchange:8080"),
@@ -27,4 +57,7 @@ def load_settings() -> Settings:
         sales_dir=Path(os.getenv("SALES_DIR", "data")),
         purchase_timeout_ms=purchase_timeout_ms,
         purchase_response_margin_ms=purchase_response_margin_ms,
+        exchange_rate_min=exchange_rate_min,
+        exchange_rate_max=exchange_rate_max,
+        exchange_cache_max_age_sec=exchange_cache_max_age_sec,
     )

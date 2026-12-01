@@ -17,7 +17,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .config import load_settings
+from .config import Settings, load_settings
+from .exchange import (
+    DEGRADATION_EXCHANGE_CACHE,
+    ExchangeQuote,
+    ExchangeRateCache,
+    InvalidExchangeResponse,
+    parse_exchange_json,
+    validate_exchange_payload,
+)
 from .logging import configure_logging, current_cid, log_event
 from .sales import Sale, SalesStore
 
@@ -92,6 +100,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     store = SalesStore(app.state.settings.sales_dir / "sales.sqlite3")
     store.initialize()
     app.state.sales_store = store
+    app.state.exchange_cache = ExchangeRateCache(
+        max_age_sec=app.state.settings.exchange_cache_max_age_sec,
+    )
     async with httpx.AsyncClient() as client:
         app.state.dependency_client = client
         yield
@@ -152,6 +163,7 @@ class RequestMiddleware:
             )
             await response(scope, receive, send_with_correlation)
         finally:
+            degradations = getattr(request.state, "degradations", None)
             log_event(
                 cid=cid,
                 event="http.request",
@@ -159,6 +171,7 @@ class RequestMiddleware:
                 method=request.method,
                 path=request.url.path,
                 status=response_status or status.HTTP_500_INTERNAL_SERVER_ERROR,
+                degradations=degradations or None,
                 error=error_name,
                 detail=error_detail,
             )
@@ -214,6 +227,92 @@ async def call_dependency(
         )
 
 
+async def resolve_exchange_quote(
+    *,
+    client: httpx.AsyncClient,
+    deadline: float,
+    cid: str,
+    settings: Settings,
+    cache: ExchangeRateCache,
+    degradations: list[str],
+) -> ExchangeQuote | None:
+    failure_reason: str | None = None
+    try:
+        exchange_response = await call_dependency(
+            client=client,
+            deadline=deadline,
+            cid=cid,
+            event="exchange.convert",
+            method="GET",
+            url=f"{settings.exchange_url.rstrip('/')}/convert",
+        )
+    except (TimeoutError, httpx.TimeoutException):
+        raise
+    except httpx.HTTPError as exc:
+        failure_reason = f"exchange-{type(exc).__name__.lower()}"
+    else:
+        if exchange_response.status_code != status.HTTP_200_OK:
+            failure_reason = f"http-status-{exchange_response.status_code}"
+        else:
+            validate_started = monotonic()
+            try:
+                payload = parse_exchange_json(exchange_response.text)
+                quote = validate_exchange_payload(
+                    payload,
+                    min_rate=settings.exchange_rate_min,
+                    max_rate=settings.exchange_rate_max,
+                )
+            except InvalidExchangeResponse as exc:
+                failure_reason = exc.reason
+                log_event(
+                    cid=cid,
+                    event="exchange.invalid_rate",
+                    ms=round((monotonic() - validate_started) * 1000),
+                    reason=exc.reason,
+                    detail=exc.detail,
+                    rawRate=exc.raw_rate,
+                    rawAsOf=exc.raw_as_of,
+                    minRate=float(settings.exchange_rate_min),
+                    maxRate=float(settings.exchange_rate_max),
+                )
+            else:
+                cache.update(quote)
+                return quote
+
+    if deadline - monotonic() <= 0:
+        raise TimeoutError("Prazo da compra expirado antes do fallback de câmbio")
+
+    lookup_started = monotonic()
+    lookup = cache.get_usable()
+    lookup_ms = round((monotonic() - lookup_started) * 1000)
+    if lookup.status == "hit" and lookup.quote is not None:
+        degradations.append(DEGRADATION_EXCHANGE_CACHE)
+        log_event(
+            cid=cid,
+            event="exchange.cache_used",
+            ms=lookup_ms,
+            reason=failure_reason,
+            rate=float(lookup.quote.rate),
+            asOf=lookup.quote.as_of,
+            ageSec=lookup.age_sec,
+            maxAgeSec=cache.max_age_sec,
+            degradation=DEGRADATION_EXCHANGE_CACHE,
+        )
+        return lookup.quote
+
+    log_event(
+        cid=cid,
+        event="exchange.cache_unavailable",
+        ms=lookup_ms,
+        reason=failure_reason,
+        cacheStatus=lookup.status,
+        ageSec=lookup.age_sec,
+        maxAgeSec=cache.max_age_sec,
+        asOf=lookup.quote.as_of if lookup.quote is not None else None,
+    )
+    return None
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
     return JSONResponse(
@@ -242,6 +341,8 @@ async def buy_ticket(
     correlation_id = request.state.correlation_id
     client = request.app.state.dependency_client
     deadline = request.state.purchase_deadline
+    degradations: list[str] = []
+    request.state.degradations = degradations
 
     # 1. GET /flight (AirlinesHub) -> priceUSD e seatsAvailable
     flight_response = await call_dependency(
@@ -268,19 +369,22 @@ async def buy_ticket(
             content={"error": "sold-out"},
         )
 
-    # 2. GET /convert (Exchange) -> rate e asOf
-    exchange_response = await call_dependency(
+    # 2. GET /convert (Exchange) -> validação rigorosa e fallback controlado em cache
+    quote = await resolve_exchange_quote(
         client=client,
         deadline=deadline,
         cid=correlation_id,
-        event="exchange.convert",
-        method="GET",
-        url=f"{settings.exchange_url.rstrip('/')}/convert",
+        settings=settings,
+        cache=request.app.state.exchange_cache,
+        degradations=degradations,
     )
-    exchange_response.raise_for_status()
-    exchange_data = exchange_response.json(parse_float=Decimal)
-    rate = Decimal(exchange_data["rate"])
-    rate_as_of = str(exchange_data["asOf"])
+    if quote is None:
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"error": "exchange-rate-unavailable"},
+        )
+    rate = quote.rate
+    rate_as_of = quote.as_of
 
     value_usd = price_usd.quantize(CENT, rounding=ROUND_HALF_UP)
     value_brl = (price_usd * rate).quantize(CENT, rounding=ROUND_HALF_UP)
