@@ -2,7 +2,7 @@ import asyncio
 import json
 import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import date
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from time import monotonic
@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .bonus import DEGRADATION_BONUS_PENDING, BonusDispatcher
 from .config import Settings, load_settings
 from .exchange import (
     DEGRADATION_EXCHANGE_CACHE,
@@ -33,7 +34,7 @@ from .flight import (
     parse_flight_payload,
 )
 from .logging import configure_logging, current_cid, log_event
-from .sales import Sale, SalesStore
+from .sales import PendingBonus, Sale, SalesStore
 
 CENT = Decimal("0.01")
 DEGRADATION_SELL_OMISSION = "sell-confirmation-unknown"
@@ -151,9 +152,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.flight_cache = FlightPriceCache(
         max_age_sec=app.state.settings.flight_cache_max_age_sec,
     )
+    dispatcher = BonusDispatcher(
+        store=store,
+        fidelity_url=app.state.settings.fidelity_url,
+        timeout_sec=app.state.settings.bonus_timeout_ms / 1000,
+        retry_interval_sec=app.state.settings.bonus_retry_interval_sec,
+        call=call_dependency,
+    )
+    app.state.bonus_dispatcher = dispatcher
     async with httpx.AsyncClient() as client:
         app.state.dependency_client = client
-        yield
+        worker = asyncio.create_task(dispatcher.run(lambda: app.state.dependency_client))
+        try:
+            yield
+        finally:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
 
 
 app = FastAPI(title="IMDTravel", lifespan=lifespan)
@@ -608,10 +623,37 @@ async def execute_sell(
     )
 
 
+async def deliver_bonus_inline(
+    *,
+    client: httpx.AsyncClient,
+    dispatcher: BonusDispatcher,
+    deadline: float,
+    settings: Settings,
+    pending: PendingBonus,
+) -> bool:
+    budget = min(settings.bonus_timeout_ms / 1000, deadline - monotonic() - SELL_RESPONSE_MARGIN_S)
+    if budget <= 0:
+        return False
+    call_budget = budget - min(0.1, budget / 5)
+    try:
+        async with asyncio.timeout(budget):
+            result = await dispatcher.deliver(
+                client,
+                pending,
+                deadline=monotonic() + call_budget,
+                fresh=True,
+                source="purchase",
+            )
+        return result == "delivered"
+    except (TimeoutError, httpx.HTTPError, sqlite3.Error, ValueError):
+        return False
+
+
 async def finalize_confirmed_sale(
     *,
     client: httpx.AsyncClient,
     sales_store: SalesStore,
+    dispatcher: BonusDispatcher,
     deadline: float,
     cid: str,
     settings: Settings,
@@ -622,27 +664,6 @@ async def finalize_confirmed_sale(
     bonus: int,
     degradations: list[str],
 ) -> None:
-    """Ponto de integração pós-confirmação de POST /sell (201).
-
-    Etapa 6: credita o bônus em POST /bonus e persiste a venda confirmada no SQLite.
-    Etapa 7: substituir/estender este ponto para persistir a venda + bônus pendente
-    na mesma transação SQLite e despachar o crédito de bônus de forma assíncrona.
-    """
-    _ = degradations  # disponível para a Etapa 7 registrar degradação de bônus pendente
-
-    # 4. POST /bonus (Fidelity) -> credita o bônus ao usuário
-    bonus_response = await call_dependency(
-        client=client,
-        deadline=deadline,
-        cid=cid,
-        event="fidelity.bonus",
-        method="POST",
-        url=f"{settings.fidelity_url.rstrip('/')}/bonus",
-        json_body={"user": purchase.user, "bonus": bonus},
-    )
-    bonus_response.raise_for_status()
-
-    # Persiste a venda no SQLite
     sale = Sale(
         correlation_id=cid,
         transaction_id=transaction_id,
@@ -652,26 +673,59 @@ async def finalize_confirmed_sale(
         value_usd=value_usd,
         value_brl=value_brl,
     )
-    record_started = monotonic()
-    record_error: str | None = None
-    record_detail: str | None = None
+    pending = PendingBonus(
+        transaction_id=transaction_id,
+        correlation_id=cid,
+        user=purchase.user,
+        bonus=bonus,
+        uncertain=True,
+        attempts=0,
+    )
+    dispatcher.claim(transaction_id)
     try:
-        await asyncio.to_thread(sales_store.record, sale, deadline=deadline)
-    except (Exception, asyncio.CancelledError) as exc:
-        record_error = type(exc).__name__
-        record_detail = str(exc)
-        raise
+        record_started = monotonic()
+        record_error: str | None = None
+        record_detail: str | None = None
+        try:
+            await asyncio.to_thread(sales_store.record, sale, bonus=bonus, deadline=deadline)
+        except (Exception, asyncio.CancelledError) as exc:
+            record_error = type(exc).__name__
+            record_detail = str(exc)
+            raise
+        finally:
+            log_event(
+                cid=cid,
+                event="sales.record",
+                ms=round((monotonic() - record_started) * 1000),
+                transactionId=transaction_id,
+                flight=purchase.flight,
+                day=purchase.day,
+                user=purchase.user,
+                bonus=bonus,
+                error=record_error,
+                detail=record_detail,
+            )
+
+        delivered = await deliver_bonus_inline(
+            client=client,
+            dispatcher=dispatcher,
+            deadline=deadline,
+            settings=settings,
+            pending=pending,
+        )
     finally:
+        dispatcher.release(transaction_id)
+
+    if not delivered:
+        degradations.append(DEGRADATION_BONUS_PENDING)
         log_event(
             cid=cid,
-            event="sales.record",
-            ms=round((monotonic() - record_started) * 1000),
+            event="bonus.pending",
+            ms=0,
             transactionId=transaction_id,
-            flight=purchase.flight,
-            day=purchase.day,
             user=purchase.user,
-            error=record_error,
-            detail=record_detail,
+            bonus=bonus,
+            degradation=DEGRADATION_BONUS_PENDING,
         )
 
 
@@ -768,10 +822,10 @@ async def buy_ticket(
             degradations,
         )
 
-    # 4. Pós-confirmação de POST /sell (201): ponto isolado para a Etapa 7
     await finalize_confirmed_sale(
         client=client,
         sales_store=request.app.state.sales_store,
+        dispatcher=request.app.state.bonus_dispatcher,
         deadline=deadline,
         cid=correlation_id,
         settings=settings,
