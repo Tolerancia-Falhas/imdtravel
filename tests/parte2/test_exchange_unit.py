@@ -14,6 +14,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
+from imdtravel.circuit import build_circuits
 from imdtravel.config import Settings
 from imdtravel.exchange import (
     DEGRADATION_EXCHANGE_CACHE,
@@ -265,6 +266,7 @@ class BuyTicketExchangeFlowTests(unittest.TestCase):
                 ("raw", '{"rate": NaN, "asOf": "2026-12-01T13:00:00Z"}'),
                 ("json", {"rate": 5.5, "asOf": "data-invalida"}),
             ]):
+                app.state.circuits = build_circuits(failure_threshold=3, open_sec=5.0)
                 self.exchange_mode = mode
                 self.exchange_payload = payload
                 cid = f"unit-empty-{idx}"

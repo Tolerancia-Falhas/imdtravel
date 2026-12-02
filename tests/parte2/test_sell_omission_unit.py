@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 from fastapi.testclient import TestClient
 
+from imdtravel.circuit import build_circuits
 from imdtravel.config import Settings
 from imdtravel.exchange import DEGRADATION_EXCHANGE_CACHE, ExchangeRateCache
 from imdtravel.flight import DEGRADATION_FLIGHT_CACHE, FlightPriceCache
@@ -176,6 +177,7 @@ class SellOmissionAndDegradationsTests(unittest.TestCase):
             # (d) Omissão em POST /sell (drop, timeout, read_error, 500) -> 200, degraded=true, sem retry/bonus/sales
             for mode in ("omission_drop", "omission_timeout", "omission_read_error", "omission_500"):
                 with self.subTest(mode=mode):
+                    app.state.circuits = build_circuits(failure_threshold=3, open_sec=5.0)
                     self.sell_mode = mode
                     seats_before = self.seats
                     sell_before = self.sell_calls

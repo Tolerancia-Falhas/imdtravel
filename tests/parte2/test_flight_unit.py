@@ -13,6 +13,7 @@ from pathlib import Path
 import httpx
 from fastapi.testclient import TestClient
 
+from imdtravel.circuit import build_circuits
 from imdtravel.config import Settings
 from imdtravel.flight import (
     DEGRADATION_FLIGHT_CACHE,
@@ -250,6 +251,7 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
             self.seats[("IMD200", "2026-12-05")] = 18
 
             # (c) Cache vencido durante falha de Tempo -> 504 sem chamar POST /sell
+            app.state.circuits = build_circuits(failure_threshold=3, open_sec=5.0)
             self.clock += 25.0  # total = 37s > 30s
             cid_c = "unit-flight-c"
             sell_before_c = self.sell_calls

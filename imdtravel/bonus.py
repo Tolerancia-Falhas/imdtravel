@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 import httpx
 
+from .circuit import CircuitBreaker
 from .logging import log_event
 from .sales import PendingBonus, SalesStore
 
@@ -15,7 +16,7 @@ DEGRADATION_BONUS_PENDING = "bonus-pending"
 NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
 
 DependencyCall = Callable[..., Awaitable[httpx.Response]]
-DeliveryResult = Literal["delivered", "failed", "deferred"]
+DeliveryResult = Literal["delivered", "failed", "deferred", "rejected"]
 
 
 class BonusDispatcher:
@@ -26,9 +27,11 @@ class BonusDispatcher:
         fidelity_url: str,
         timeout_sec: float,
         retry_interval_sec: float,
+        breaker: CircuitBreaker,
         call: DependencyCall,
     ) -> None:
         self._store = store
+        self._breaker = breaker
         self._url = fidelity_url.rstrip("/")
         self._timeout_sec = timeout_sec
         self._retry_interval_sec = retry_interval_sec
@@ -49,6 +52,33 @@ class BonusDispatcher:
         *,
         deadline: float = math.inf,
         fresh: bool = False,
+        source: str,
+    ) -> DeliveryResult:
+        permit = self._breaker.acquire(pending.correlation_id)
+        if permit is None:
+            if fresh:
+                await self._bookkeep(pending, deadline, delivered=False, uncertain=False, attempted=False)
+            return "rejected"
+        try:
+            result = await self._attempt(client, pending, deadline=deadline, fresh=fresh, source=source)
+            if result == "failed":
+                permit.failure("bonus-not-delivered")
+            else:
+                permit.success()
+            return result
+        except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+            permit.failure(type(exc).__name__)
+            raise
+        finally:
+            permit.release()
+
+    async def _attempt(
+        self,
+        client: httpx.AsyncClient,
+        pending: PendingBonus,
+        *,
+        deadline: float,
+        fresh: bool,
         source: str,
     ) -> DeliveryResult:
         started = monotonic()
@@ -162,7 +192,7 @@ class BonusDispatcher:
                 )
             finally:
                 self.release(pending.transaction_id)
-            if result == "failed":
+            if result in ("failed", "rejected"):
                 break
             if result == "delivered":
                 delivered += 1

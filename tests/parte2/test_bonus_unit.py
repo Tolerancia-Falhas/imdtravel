@@ -14,6 +14,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from imdtravel.bonus import DEGRADATION_BONUS_PENDING, BonusDispatcher
+from imdtravel.circuit import BONUS, CircuitBreaker
 from imdtravel.config import Settings
 from imdtravel.exchange import ExchangeRateCache
 from imdtravel.flight import FlightPriceCache
@@ -127,6 +128,7 @@ class BonusTests(unittest.TestCase):
             fidelity_url="http://fidelity.test",
             timeout_sec=0.3,
             retry_interval_sec=3600.0,
+            breaker=CircuitBreaker(BONUS, failure_threshold=3, open_sec=5.0),
             call=call_dependency,
         )
         return store, dispatcher

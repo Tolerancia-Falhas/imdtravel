@@ -18,6 +18,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .bonus import DEGRADATION_BONUS_PENDING, BonusDispatcher
+from .circuit import BONUS, CONVERT, FLIGHT, SELL, CircuitBreaker, CircuitOpenError, build_circuits
 from .config import Settings, load_settings
 from .exchange import (
     DEGRADATION_EXCHANGE_CACHE,
@@ -152,11 +153,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.flight_cache = FlightPriceCache(
         max_age_sec=app.state.settings.flight_cache_max_age_sec,
     )
+    app.state.circuits = build_circuits(
+        failure_threshold=app.state.settings.circuit_failure_threshold,
+        open_sec=app.state.settings.circuit_open_sec,
+    )
     dispatcher = BonusDispatcher(
         store=store,
         fidelity_url=app.state.settings.fidelity_url,
         timeout_sec=app.state.settings.bonus_timeout_ms / 1000,
         retry_interval_sec=app.state.settings.bonus_retry_interval_sec,
+        breaker=app.state.circuits[BONUS],
         call=call_dependency,
     )
     app.state.bonus_dispatcher = dispatcher
@@ -308,6 +314,7 @@ async def resolve_flight_price(
     day: str,
     settings: Settings,
     cache: FlightPriceCache,
+    breaker: CircuitBreaker,
     degradations: list[str],
 ) -> tuple[Decimal | None, JSONResponse | None]:
     failure_reason: str | None = None
@@ -322,7 +329,10 @@ async def resolve_flight_price(
     flight_deadline = now + flight_budget
     call_started = now
 
+    permit = breaker.acquire(cid)
     try:
+        if permit is None:
+            raise CircuitOpenError(breaker.name)
         async with asyncio.timeout(flight_budget):
             flight_response = await call_dependency(
                 client=client,
@@ -333,7 +343,10 @@ async def resolve_flight_price(
                 url=f"{settings.airlineshub_url.rstrip('/')}/flight",
                 params={"flight": flight, "day": day},
             )
+    except CircuitOpenError:
+        failure_reason = "circuit-open"
     except (TimeoutError, httpx.TimeoutException):
+        permit.failure("flight-timeout")
         if deadline - monotonic() <= 0:
             raise
         timed_out = True
@@ -349,8 +362,10 @@ async def resolve_flight_price(
         )
     except httpx.HTTPError as exc:
         failure_reason = f"flight-{type(exc).__name__.lower()}"
+        permit.failure(failure_reason)
     else:
         if flight_response.status_code == status.HTTP_404_NOT_FOUND:
+            permit.success()
             cache.invalidate(flight, day)
             return None, _purchase_error_response(
                 status.HTTP_404_NOT_FOUND,
@@ -359,12 +374,15 @@ async def resolve_flight_price(
             )
         if flight_response.status_code != status.HTTP_200_OK:
             failure_reason = f"http-status-{flight_response.status_code}"
+            permit.failure(failure_reason)
         else:
             try:
                 quote = parse_flight_payload(flight_response.text, flight=flight, day=day)
             except InvalidFlightResponse as exc:
                 failure_reason = exc.reason
+                permit.failure(failure_reason)
             else:
+                permit.success()
                 cache.update(flight, day, quote.price_usd)
                 if quote.seats_available <= 0:
                     return None, _purchase_error_response(
@@ -373,6 +391,9 @@ async def resolve_flight_price(
                         degradations,
                     )
                 return quote.price_usd, None
+    finally:
+        if permit is not None:
+            permit.release()
 
     if deadline - monotonic() <= 0:
         raise TimeoutError("Prazo da compra expirado antes do fallback de voo")
@@ -429,10 +450,14 @@ async def resolve_exchange_quote(
     cid: str,
     settings: Settings,
     cache: ExchangeRateCache,
+    breaker: CircuitBreaker,
     degradations: list[str],
 ) -> ExchangeQuote | None:
     failure_reason: str | None = None
+    permit = breaker.acquire(cid)
     try:
+        if permit is None:
+            raise CircuitOpenError(breaker.name)
         exchange_response = await call_dependency(
             client=client,
             deadline=deadline,
@@ -441,13 +466,18 @@ async def resolve_exchange_quote(
             method="GET",
             url=f"{settings.exchange_url.rstrip('/')}/convert",
         )
+    except CircuitOpenError:
+        failure_reason = "circuit-open"
     except (TimeoutError, httpx.TimeoutException):
+        permit.failure("exchange-timeout")
         raise
     except httpx.HTTPError as exc:
         failure_reason = f"exchange-{type(exc).__name__.lower()}"
+        permit.failure(failure_reason)
     else:
         if exchange_response.status_code != status.HTTP_200_OK:
             failure_reason = f"http-status-{exchange_response.status_code}"
+            permit.failure(failure_reason)
         else:
             validate_started = monotonic()
             try:
@@ -459,6 +489,7 @@ async def resolve_exchange_quote(
                 )
             except InvalidExchangeResponse as exc:
                 failure_reason = exc.reason
+                permit.failure(failure_reason)
                 log_event(
                     cid=cid,
                     event="exchange.invalid_rate",
@@ -471,8 +502,12 @@ async def resolve_exchange_quote(
                     maxRate=float(settings.exchange_rate_max),
                 )
             else:
+                permit.success()
                 cache.update(quote)
                 return quote
+    finally:
+        if permit is not None:
+            permit.release()
 
     if deadline - monotonic() <= 0:
         raise TimeoutError("Prazo da compra expirado antes do fallback de câmbio")
@@ -519,6 +554,7 @@ async def execute_sell(
     rate: Decimal,
     rate_as_of: str,
     settings: Settings,
+    breaker: CircuitBreaker,
     degradations: list[str],
 ) -> tuple[str | None, JSONResponse | None]:
     """Executa POST /sell uma única vez (sem retry — P3).
@@ -539,7 +575,10 @@ async def execute_sell(
     omission_reason: str | None = None
     omission_detail: str | None = None
 
+    permit = breaker.acquire(cid)
     try:
+        if permit is None:
+            raise CircuitOpenError(breaker.name)
         async with asyncio.timeout(sell_budget):
             sell_response = await call_dependency(
                 client=client,
@@ -550,7 +589,14 @@ async def execute_sell(
                 url=f"{settings.airlineshub_url.rstrip('/')}/sell",
                 json_body={"flight": purchase.flight, "day": purchase.day},
             )
+    except CircuitOpenError:
+        return None, _purchase_error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "sell-unavailable",
+            degradations,
+        )
     except httpx.ConnectError:
+        permit.failure("sell-connecterror")
         return None, _purchase_error_response(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             "sell-unavailable",
@@ -559,17 +605,21 @@ async def execute_sell(
     except (TimeoutError, httpx.TimeoutException) as exc:
         omission_reason = "sell-timeout"
         omission_detail = str(exc) or f"Sem confirmação de POST /sell em {round(sell_budget * 1000)} ms"
+        permit.failure(omission_reason)
     except httpx.HTTPError as exc:
         omission_reason = f"sell-{type(exc).__name__.lower()}"
         omission_detail = str(exc)
+        permit.failure(omission_reason)
     else:
         if sell_response.status_code == status.HTTP_409_CONFLICT:
+            permit.success()
             return None, _purchase_error_response(
                 status.HTTP_409_CONFLICT,
                 "sold-out",
                 degradations,
             )
         if sell_response.status_code == status.HTTP_404_NOT_FOUND:
+            permit.success()
             return None, _purchase_error_response(
                 status.HTTP_404_NOT_FOUND,
                 "not-found",
@@ -584,11 +634,17 @@ async def execute_sell(
             except Exception as exc:
                 omission_reason = "sell-invalid-response"
                 omission_detail = str(exc)
+                permit.failure(omission_reason)
             else:
+                permit.success()
                 return tx_id, None
         else:
             omission_reason = f"sell-http-{sell_response.status_code}"
             omission_detail = f"Status inesperado de POST /sell: {sell_response.status_code}"
+            permit.failure(omission_reason)
+    finally:
+        if permit is not None:
+            permit.release()
 
     degradations.append(DEGRADATION_SELL_OMISSION)
     log_event(
@@ -630,10 +686,10 @@ async def deliver_bonus_inline(
     deadline: float,
     settings: Settings,
     pending: PendingBonus,
-) -> bool:
+) -> str:
     budget = min(settings.bonus_timeout_ms / 1000, deadline - monotonic() - SELL_RESPONSE_MARGIN_S)
     if budget <= 0:
-        return False
+        return "no-time"
     call_budget = budget - min(0.1, budget / 5)
     try:
         async with asyncio.timeout(budget):
@@ -644,9 +700,11 @@ async def deliver_bonus_inline(
                 fresh=True,
                 source="purchase",
             )
-        return result == "delivered"
-    except (TimeoutError, httpx.HTTPError, sqlite3.Error, ValueError):
-        return False
+    except TimeoutError:
+        return "timeout"
+    except (httpx.HTTPError, sqlite3.Error, ValueError) as exc:
+        return type(exc).__name__
+    return "circuit-open" if result == "rejected" else result
 
 
 async def finalize_confirmed_sale(
@@ -706,7 +764,7 @@ async def finalize_confirmed_sale(
                 detail=record_detail,
             )
 
-        delivered = await deliver_bonus_inline(
+        outcome = await deliver_bonus_inline(
             client=client,
             dispatcher=dispatcher,
             deadline=deadline,
@@ -716,7 +774,7 @@ async def finalize_confirmed_sale(
     finally:
         dispatcher.release(transaction_id)
 
-    if not delivered:
+    if outcome != "delivered":
         degradations.append(DEGRADATION_BONUS_PENDING)
         log_event(
             cid=cid,
@@ -725,6 +783,7 @@ async def finalize_confirmed_sale(
             transactionId=transaction_id,
             user=purchase.user,
             bonus=bonus,
+            reason=outcome,
             degradation=DEGRADATION_BONUS_PENDING,
         )
 
@@ -771,6 +830,7 @@ async def buy_ticket(
         day=purchase.day,
         settings=settings,
         cache=request.app.state.flight_cache,
+        breaker=request.app.state.circuits[FLIGHT],
         degradations=degradations,
     )
     if flight_error_response is not None or price_usd is None:
@@ -787,6 +847,7 @@ async def buy_ticket(
         cid=correlation_id,
         settings=settings,
         cache=request.app.state.exchange_cache,
+        breaker=request.app.state.circuits[CONVERT],
         degradations=degradations,
     )
     if quote is None:
@@ -813,6 +874,7 @@ async def buy_ticket(
         rate=rate,
         rate_as_of=rate_as_of,
         settings=settings,
+        breaker=request.app.state.circuits[SELL],
         degradations=degradations,
     )
     if sell_early_response is not None or transaction_id is None:

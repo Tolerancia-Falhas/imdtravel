@@ -21,6 +21,8 @@ class Settings:
     sell_timeout_ms: int = 2500
     bonus_timeout_ms: int = 1000
     bonus_retry_interval_sec: float = 2.0
+    circuit_failure_threshold: int = 3
+    circuit_open_sec: float = 5.0
 
 
 def _parse_decimal_env(name: str, default: str) -> Decimal:
@@ -86,6 +88,16 @@ def load_settings() -> Settings:
             "Configuração inválida: BONUS_RETRY_INTERVAL_SEC deve ser finito e maior que 0"
         )
 
+    circuit_failure_threshold = int(os.getenv("CIRCUIT_FAILURE_THRESHOLD", "3"))
+    if circuit_failure_threshold < 1:
+        raise ValueError("Configuração inválida: CIRCUIT_FAILURE_THRESHOLD deve ser pelo menos 1")
+
+    circuit_open_sec = float(os.getenv("CIRCUIT_OPEN_SEC", "5"))
+    if not (math.isfinite(circuit_open_sec) and circuit_open_sec > 0):
+        raise ValueError(
+            "Configuração inválida: CIRCUIT_OPEN_SEC deve ser finito e maior que 0"
+        )
+
     return Settings(
         airlineshub_url=os.getenv("AIRLINESHUB_URL", "http://airlineshub:8080"),
         exchange_url=os.getenv("EXCHANGE_URL", "http://exchange:8080"),
@@ -101,4 +113,6 @@ def load_settings() -> Settings:
         sell_timeout_ms=sell_timeout_ms,
         bonus_timeout_ms=bonus_timeout_ms,
         bonus_retry_interval_sec=bonus_retry_interval_sec,
+        circuit_failure_threshold=circuit_failure_threshold,
+        circuit_open_sec=circuit_open_sec,
     )

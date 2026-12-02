@@ -124,8 +124,11 @@ def scenario_c_invalid_empty_cache() -> None:
             raise AssertionError(f"(c) esperava 500 exchange-rate-unavailable, obtido {code} {body}")
         events = get_logs_for_cid(cid)
         by_event = {e.get("event"): e for e in events if e.get("svc") == "imdtravel"}
-        if "exchange.invalid_rate" not in by_event:
-            raise AssertionError(f"(c) faltou log exchange.invalid_rate em {cid}")
+        rejected = by_event.get("circuit.rejected", {}).get("operation") == "exchange.convert"
+        if "exchange.invalid_rate" not in by_event and not rejected:
+            raise AssertionError(f"(c) faltou log exchange.invalid_rate ou circuit.rejected em {cid}")
+        if rejected:
+            print("       disjuntor aberto: o Exchange não foi chamado", flush=True)
         cache_evt = by_event.get("exchange.cache_unavailable")
         if not cache_evt or cache_evt.get("cacheStatus") != "empty":
             raise AssertionError(f"(c) faltou log exchange.cache_unavailable(empty) em {cid}: {cache_evt}")
