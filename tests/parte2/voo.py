@@ -31,6 +31,7 @@ BASE_ENV = {
     "EXCHANGE_CACHE_MAX_AGE_SEC": "60",
     "FLIGHT_TIMEOUT_MS": "1500",
     "FLIGHT_CACHE_MAX_AGE_SEC": "300",
+    "FLIGHT_RESERVE_MS": "1500",
     "CATALOG_FLIGHTS": "IMD100,IMD200,IMD300",
     "CATALOG_START_DATE": "2026-12-01",
     "CATALOG_DAYS": "7",
@@ -120,10 +121,10 @@ def scenarios_a_b_and_d() -> None:
         raise AssertionError("(a) não deveria usar cache com AirlinesHub saudável")
     print(f"  OK (a): cache populado para ({FLIGHT}, {DAY_A}) com priceUSD={body_a['valueUSD']}", flush=True)
 
-    # Liga falha de Tempo de 10s no AirlinesHub SEM reiniciar IMDTravel (preserva cache em memória)
+    # Liga falha de Tempo de 15s no AirlinesHub SEM reiniciar IMDTravel (preserva cache em memória)
     compose(
         "up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "90", "airlineshub",
-        env_overrides={"FAULT_FLIGHT_P": "1", "FAULT_FLIGHT_TTL_SEC": "10"},
+        env_overrides={"FAULT_FLIGHT_P": "1", "FAULT_FLIGHT_TTL_SEC": "15"},
     )
 
     # (b) Compra concluída em < 5s usando preço em cache para o mesmo par (IMD200, 2026-12-05)
@@ -154,7 +155,7 @@ def scenarios_a_b_and_d() -> None:
     sales_after_b = len(get_sales())
     if sales_after_b != sales_before_b + 2:
         raise AssertionError(f"(b) /sales esperado {sales_before_b + 2}, obtido {sales_after_b}")
-    print(f"  OK (b): 2 compras concluídas em < 5s usando cache sob falha Tempo de 10s", flush=True)
+    print(f"  OK (b): 2 compras concluídas em < 5s usando cache sob falha Tempo de 15s", flush=True)
 
     # (d) Outra data do mesmo voo (IMD200, 2026-12-06) -> recusa sem chamar POST /sell
     cid_d = f"voo-d-{uuid4().hex[:6]}"
@@ -233,12 +234,41 @@ def scenario_c_expired_cache() -> None:
     )
 
 
+def scenario_e_waits_without_cache() -> None:
+    print("\n== Cenário (e): sem preço em cache, a compra espera o /flight lento dentro do prazo ==", flush=True)
+    compose(
+        "up", "-d", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "90",
+        env_overrides={"FAULT_FLIGHT_P": "1", "FAULT_FLIGHT_TTL_SEC": "3"},
+    )
+
+    sales_before = len(get_sales())
+    cid_e = f"voo-e-{uuid4().hex[:6]}"
+    code_e, sec_e, body_e = buy_ticket(cid_e, flight=FLIGHT, day=DAY_A, user="user-e")
+    print(f"  (e) sem cache: HTTP {code_e} em {sec_e:.3f}s  degraded={body_e.get('degraded')}", flush=True)
+    if code_e != 201 or body_e.get("degraded") is not False:
+        raise AssertionError(f"(e) esperava 201 sem degradação, obtido {code_e} {body_e}")
+    events_e = {e.get("event"): e for e in get_logs_for_cid(cid_e) if e.get("svc") == "imdtravel"}
+    if "flight.timeout" in events_e or "flight.cache_used" in events_e:
+        raise AssertionError(f"(e) não deveria haver timeout nem uso de cache: {events_e}")
+    flight_evt = events_e.get("airlineshub.flight", {})
+    if flight_evt.get("status") != 200 or flight_evt.get("ms", 0) <= 1500:
+        raise AssertionError(f"(e) o /flight deveria responder 200 depois de FLIGHT_TIMEOUT_MS: {flight_evt}")
+    if len(get_sales()) != sales_before + 1:
+        raise AssertionError("(e) a venda deveria aparecer em /sales")
+    print(
+        f"  OK (e): /flight respondeu em {flight_evt['ms']} ms, acima de FLIGHT_TIMEOUT_MS=1500, "
+        f"e a compra terminou em {sec_e:.3f}s sem degradação",
+        flush=True,
+    )
+
+
 def main() -> None:
     try:
         compose("build", "imdtravel")
         scenarios_a_b_and_d()
         scenario_c_expired_cache()
-        print("\nTodos os 4 cenários (a, b, c, d) de cache de voo confirmados!", flush=True)
+        scenario_e_waits_without_cache()
+        print("\nTodos os 5 cenários (a, b, c, d, e) de cache de voo confirmados!", flush=True)
     finally:
         compose("down", "--volumes")
 

@@ -325,7 +325,11 @@ async def resolve_flight_price(
     if remaining_purchase <= 0:
         raise TimeoutError("Prazo da compra expirado antes da consulta de voo")
 
-    flight_budget = min(remaining_purchase, settings.flight_timeout_ms / 1000)
+    cache_status = cache.get_usable(flight, day).status
+    flight_timeout = settings.flight_timeout_ms / 1000
+    if cache_status != "hit":
+        flight_timeout = max(flight_timeout, remaining_purchase - settings.flight_reserve_ms / 1000)
+    flight_budget = min(remaining_purchase, flight_timeout)
     flight_deadline = now + flight_budget
     call_started = now
 
@@ -358,6 +362,7 @@ async def resolve_flight_price(
             flight=flight,
             day=day,
             timeoutMs=round(flight_budget * 1000),
+            cacheStatus=cache_status,
             remainingMs=round(max(0.0, (deadline - monotonic()) * 1000)),
         )
     except httpx.HTTPError as exc:

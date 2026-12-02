@@ -18,6 +18,7 @@ class Settings:
     exchange_cache_max_age_sec: float = 60.0
     flight_timeout_ms: int = 1500
     flight_cache_max_age_sec: float = 300.0
+    flight_reserve_ms: int = 1500
     sell_timeout_ms: int = 2500
     bonus_timeout_ms: int = 1000
     bonus_retry_interval_sec: float = 2.0
@@ -70,6 +71,12 @@ def load_settings() -> Settings:
             "Configuração inválida: FLIGHT_CACHE_MAX_AGE_SEC deve ser finito e maior que 0"
         )
 
+    flight_reserve_ms = int(os.getenv("FLIGHT_RESERVE_MS", "1500"))
+    if not 0 < flight_reserve_ms < effective_budget_ms:
+        raise ValueError(
+            "Configuração inválida: 0 < FLIGHT_RESERVE_MS < PURCHASE_TIMEOUT_MS - PURCHASE_RESPONSE_MARGIN_MS"
+        )
+
     sell_timeout_ms = int(os.getenv("SELL_TIMEOUT_MS", "2500"))
     if not 0 < sell_timeout_ms <= effective_budget_ms:
         raise ValueError(
@@ -110,6 +117,7 @@ def load_settings() -> Settings:
         exchange_cache_max_age_sec=exchange_cache_max_age_sec,
         flight_timeout_ms=flight_timeout_ms,
         flight_cache_max_age_sec=flight_cache_max_age_sec,
+        flight_reserve_ms=flight_reserve_ms,
         sell_timeout_ms=sell_timeout_ms,
         bonus_timeout_ms=bonus_timeout_ms,
         bonus_retry_interval_sec=bonus_retry_interval_sec,

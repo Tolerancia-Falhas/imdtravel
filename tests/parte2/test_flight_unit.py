@@ -6,6 +6,7 @@ import json
 import logging
 import tempfile
 import threading
+import time
 import unittest
 from decimal import Decimal
 from pathlib import Path
@@ -105,6 +106,7 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
         self.sell_calls = 0
         self.bonus_calls = 0
         self.flight_mode = "ok"
+        self.flight_delay_sec = 4.0
         self.clock = 5000.0
 
         self.log_buffer = io.StringIO()
@@ -125,7 +127,7 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
                 flight = request.url.params.get("flight", "")
                 day = request.url.params.get("day", "")
                 if self.flight_mode == "slow":
-                    await asyncio.sleep(2.0)
+                    await asyncio.sleep(self.flight_delay_sec)
                     return httpx.Response(200, json={"priceUSD": self.prices[(flight, day)], "seatsAvailable": self.seats[(flight, day)]})
                 if self.flight_mode == "404":
                     return httpx.Response(404, json={"error": "not-found"})
@@ -285,6 +287,51 @@ class BuyTicketFlightFlowTests(unittest.TestCase):
             self.assertEqual(resp_404.status_code, 404)
             self.assertEqual(resp_404.json(), {"error": "not-found", "degraded": False, "degradations": []})
             self.assertEqual(self.sell_calls, sell_before_404)
+
+    def _buy(self, client: TestClient, cid: str, day: str) -> tuple[httpx.Response, float]:
+        started = time.monotonic()
+        response = client.post(
+            "/buyTicket",
+            json={"flight": "IMD200", "day": day, "user": "ana"},
+            headers={"X-Correlation-Id": cid},
+        )
+        return response, time.monotonic() - started
+
+    def test_waits_for_slow_flight_only_when_there_is_no_cached_price(self) -> None:
+        with self._run_client(flight_timeout_ms=200, max_age_sec=30.0) as client:
+            app.state.dependency_client = httpx.AsyncClient(transport=self._make_transport())
+            app.state.flight_cache = FlightPriceCache(max_age_sec=30.0, clock_fn=lambda: self.clock)
+            self.flight_mode = "slow"
+            self.flight_delay_sec = 2.0
+
+            response, elapsed = self._buy(client, "unit-flight-wait", "2026-12-05")
+            self.assertEqual(response.status_code, 201)
+            self.assertIs(response.json()["degraded"], False)
+            self.assertGreaterEqual(elapsed, 2.0)
+            self.assertLess(elapsed, 4.75)
+            events = {e["event"]: e for e in self._events_for("unit-flight-wait")}
+            self.assertNotIn("flight.timeout", events)
+            self.assertEqual(events["airlineshub.flight"]["status"], 200)
+
+            response, elapsed = self._buy(client, "unit-flight-hit", "2026-12-05")
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.json()["degradations"], [DEGRADATION_FLIGHT_CACHE])
+            self.assertLess(elapsed, 1.5)
+            timeout = {e["event"]: e for e in self._events_for("unit-flight-hit")}["flight.timeout"]
+            self.assertEqual(timeout["timeoutMs"], 200)
+            self.assertEqual(timeout["cacheStatus"], "hit")
+
+            self.flight_delay_sec = 6.0
+            sell_before = self.sell_calls
+            response, elapsed = self._buy(client, "unit-flight-reserve", "2026-12-06")
+            self.assertEqual(response.status_code, 504)
+            self.assertEqual(response.json()["error"], "flight-timeout")
+            self.assertLess(elapsed, 4.75)
+            self.assertEqual(self.sell_calls, sell_before)
+            timeout = {e["event"]: e for e in self._events_for("unit-flight-reserve")}["flight.timeout"]
+            self.assertEqual(timeout["cacheStatus"], "miss")
+            self.assertGreater(timeout["timeoutMs"], 3000)
+            self.assertGreaterEqual(timeout["remainingMs"], 1400)
 
 
 if __name__ == "__main__":
