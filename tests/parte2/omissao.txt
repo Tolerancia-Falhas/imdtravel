@@ -1,0 +1,21 @@
+$ python tests/parte2/omissao.py
+
+== Cenários (a) e (b): compra normal (201, degraded=false) e com cache (201, degraded=true) ==
+  (a) normal: HTTP 201 em 0.993s  degraded=False  degradations=[]
+  OK (a): 201 com os 9 campos, degraded=false, degradations=[]
+  (b1) câmbio em cache: HTTP 201 em 0.631s  degraded=True  degradations=['exchange-rate-cached']
+  (b2) voo em cache: HTTP 201 em 2.430s  degraded=True  degradations=['flight-price-cached']
+  OK (b): 201 com degraded=true e degradations preenchido (câmbio e voo)
+
+== Cenário (c): voo esgotado -> 409 ==
+  (c) esgotado: HTTP 409 em 0.011s  body={'error': 'sold-out', 'degraded': False, 'degradations': []}
+  OK (c): 409 sold-out confirmado com estoque em 0
+
+== Cenário (d): omissão em POST /sell -> 200 degraded=true em < 5s, <= 1 assento/req ==
+  compra 1: HTTP 200 em 2.597s  status=unknown  degraded=True  degradations=['sell-confirmation-unknown']
+  compra 2: HTTP 200 em 1.262s  status=unknown  degraded=True  degradations=['sell-confirmation-unknown']
+  compra 3: HTTP 200 em 2.523s  status=unknown  degraded=True  degradations=['sell-confirmation-unknown']
+  balanço: estoque 20->17 (consumidos=3 <= 3 reqs), /sales 4->4, bônus=0
+  OK (d): 3x HTTP 200 degraded=true em < 5s, <= 1 assento/req (3/3), 0 vendas em /sales, 0 bônus
+
+Todos os 4 cenários (a, b, c, d) de omissão e degradações confirmados!

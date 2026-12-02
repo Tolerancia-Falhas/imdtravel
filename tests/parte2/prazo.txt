@@ -1,21 +1,12 @@
-Etapa 3 · Prazo total da compra (P1)
-Execução em 29/11/2026 no Docker Desktop para Windows.
-Prazo total de 5.000 ms e margem de resposta de 250 ms.
+$ python tests/parte2/prazo.py
 
-python tests/parte2/prazo.py
-
-normal                  HTTP 201 em 1.179 s  cid=prazo-normal-f5a34540
-tempo                   HTTP 201 em 3.842 s  cid=prazo-tempo-375cdd7a
-tempo-longo             HTTP 504 em 4.753 s  cid=prazo-tempo-longo-f0842a50
-resposta                HTTP 201 em 1.015 s  cid=prazo-resposta-7dfdab38
-omissao                 HTTP 504 em 4.753 s  cid=prazo-omissao-68a7d452
-crash                   HTTP 500 em 0.817 s  cid=prazo-crash-15d7d8e5
-tempo-e-omissao         HTTP 504 em 4.755 s  cid=prazo-tempo-e-omissao-c4e43ec8
-exchange-pausado        HTTP 504 em 4.753 s  cid=prazo-exchange-pausado-05b276c2
-8 cenários confirmados em até 5 s.
-
-Verificações adicionais no ambiente de teste
-corpo-incompleto        HTTP 504 em 4.754 s  cid=prazo-corpo-incompleto
-sqlite-bloqueado        HTTP 504 em 4.753 s  cid=prazo-sqlite-bloqueado
-Após liberar o SQLite, não apareceu registro da compra do teste de bloqueio.
-bash ./testes.sh        40 verificações aprovadas, 0 falhas
+normal                  HTTP 201 em 0.874 s  -                            cid=prazo-normal-06a03dc7
+tempo                   HTTP 201 em 4.248 s  -                            cid=prazo-tempo-f023e3fb
+tempo-longo             HTTP 504 em 3.256 s  flight-timeout               cid=prazo-tempo-longo-427e3f8d
+resposta                HTTP 500 em 0.162 s  exchange-rate-unavailable    cid=prazo-resposta-0b7434c5
+omissao                 HTTP 200 em 2.664 s  unknown                      cid=prazo-omissao-522a907d
+crash                   HTTP 201 em 0.607 s  bonus-pending                cid=prazo-crash-4429b8fc
+tempo-e-omissao         HTTP 200 em 4.608 s  unknown                      cid=prazo-tempo-e-omissao-a0da2eef
+exchange-pausado        HTTP 504 em 4.756 s  purchase-timeout             cid=prazo-exchange-pausado-d71edf0c
+todas-as-falhas         HTTP 500 em 3.239 s  exchange-rate-unavailable    cid=prazo-todas-as-falhas-7509b7a3
+9 cenários confirmados em até 5 s.

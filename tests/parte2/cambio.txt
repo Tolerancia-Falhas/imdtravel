@@ -1,0 +1,34 @@
+$ python tests/parte2/cambio.py
+
+== Cenário (c): taxa inválida com cache vazio ==
+  compra 1: HTTP 500 em 0.104s  body={'error': 'exchange-rate-unavailable', 'degraded': False, 'degradations': []}
+  compra 2: HTTP 500 em 0.016s  body={'error': 'exchange-rate-unavailable', 'degraded': False, 'degradations': []}
+  compra 3: HTTP 500 em 0.020s  body={'error': 'exchange-rate-unavailable', 'degraded': False, 'degradations': []}
+  compra 4: HTTP 500 em 0.010s  body={'error': 'exchange-rate-unavailable', 'degraded': False, 'degradations': []}
+       disjuntor aberto: o Exchange não foi chamado
+  compra 5: HTTP 500 em 0.010s  body={'error': 'exchange-rate-unavailable', 'degraded': False, 'degradations': []}
+       disjuntor aberto: o Exchange não foi chamado
+  OK (c): 0 assentos consumidos (20->20), 0 novas vendas, variantes=['absurdo', 'nao_numerico', 'negativo']
+
+== Cenários (a) e (b): taxa válida seguida de taxa inválida com cache recente ==
+  (a) válida: HTTP 201 em 0.831s  rate=5.5044  asOf=2026-12-02T15:04:27.680895897Z
+  OK (a): estoque 20->19, vendas 0->1
+  (b) compra 1: HTTP 201 em 0.684s  rate=5.5044  asOf=2026-12-02T15:04:27.680895897Z
+       ageSec=12.395s  reason=rate-not-numeric
+  (b) compra 2: HTTP 201 em 0.786s  rate=5.5044  asOf=2026-12-02T15:04:27.680895897Z
+       ageSec=13.886s  reason=rate-out-of-range
+  (b) compra 3: HTTP 201 em 0.548s  rate=5.5044  asOf=2026-12-02T15:04:27.680895897Z
+       ageSec=15.77s  reason=rate-out-of-range
+  OK (b): 3 compras com cache recente, estoque 19->16
+
+== Cenário (d): taxa inválida com cache vencido ==
+  seed válido: HTTP 201 em 1.078s  rate=5.4996  asOf=2026-12-02T15:05:04.527582184Z
+  compra 1: HTTP 500 em 0.098s  body={'error': 'exchange-rate-unavailable', 'degraded': False, 'degradations': []}
+       cacheStatus=expired  ageSec=13.895s  maxAgeSec=2.0s
+  compra 2: HTTP 500 em 0.016s  body={'error': 'exchange-rate-unavailable', 'degraded': False, 'degradations': []}
+       cacheStatus=expired  ageSec=14.797s  maxAgeSec=2.0s
+  compra 3: HTTP 500 em 0.020s  body={'error': 'exchange-rate-unavailable', 'degraded': False, 'degradations': []}
+       cacheStatus=expired  ageSec=15.722s  maxAgeSec=2.0s
+  OK (d): 0 assentos consumidos (19->19), 0 novas vendas após vencimento do cache
+
+Todos os 4 cenários (a, b, c, d) de câmbio e cache confirmados!

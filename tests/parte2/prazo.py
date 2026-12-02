@@ -10,6 +10,7 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMIT_S = 5
+TIMEOUT_ERRORS = ("purchase-timeout", "flight-timeout")
 PROJECT = f"imdtravel-prazo-{uuid4().hex[:8]}"
 REQUEST = {"flight": "IMD200", "day": "2026-12-05", "user": "teste-prazo"}
 FAULT_DEFAULTS = {
@@ -65,10 +66,12 @@ def test_case(name, statuses, *, faults=None, pause=None, events=()):
     body, metrics = output.rstrip().rsplit("\n", 1)
     raw_status, raw_seconds = metrics.split()
     code, seconds = int(raw_status), float(raw_seconds)
-    print(f"{name:<23} HTTP {code} em {seconds:.3f} s  cid={cid}", flush=True)
+    payload = json.loads(body)
+    detail = payload.get("error") or payload.get("status") or ",".join(payload.get("degradations", [])) or "-"
+    print(f"{name:<23} HTTP {code} em {seconds:.3f} s  {detail:<28} cid={cid}", flush=True)
     if code not in statuses or not 0 < seconds <= LIMIT_S:
         raise AssertionError(f"{name}: esperava HTTP {statuses} em até {LIMIT_S} s. Resposta: {body}")
-    if code == 504 and json.loads(body) != {"error": "purchase-timeout"}:
+    if code == 504 and payload.get("error") not in TIMEOUT_ERRORS:
         raise AssertionError(f"{name}: resposta de prazo inesperada: {body}")
 
     logs = compose("logs", "--no-log-prefix", capture=True)
@@ -100,26 +103,31 @@ def main():
             events=(("airlineshub", "falha.aplicada", "tempo"),),
         )
         test_case(
-            "resposta", (201, 500), faults=injected("CONVERT", 0),
+            "resposta", (500,), faults=injected("CONVERT", 0),
             events=(("exchange", "falha.corrupcao", None),),
         )
         test_case(
-            "omissao", (504,), faults=injected("SELL", 5),
+            "omissao", (200,), faults=injected("SELL", 5),
             events=(("airlineshub", "falha.aplicada", "omissao"),),
         )
         test_case(
-            "crash", (500,), faults=injected("BONUS", 10),
+            "crash", (201,), faults=injected("BONUS", 10),
             events=(("fidelity", "falha.crash.inicio", None),),
         )
         test_case(
-            "tempo-e-omissao", (504,), faults={**injected("FLIGHT", 2), **injected("SELL", 5)},
+            "tempo-e-omissao", (200,), faults={**injected("FLIGHT", 2), **injected("SELL", 5)},
             events=(("airlineshub", "falha.aplicada", "tempo"), ("airlineshub", "falha.aplicada", "omissao")),
         )
         test_case(
             "exchange-pausado", (504,), pause="exchange", faults=injected("FLIGHT", 2),
             events=(("airlineshub", "falha.aplicada", "tempo"), ("imdtravel", "exchange.convert", None)),
         )
-        print("8 cenários confirmados em até 5 s.", flush=True)
+        test_case(
+            "todas-as-falhas", (500,),
+            faults={**injected("FLIGHT", 3), **injected("CONVERT", 0), **injected("SELL", 5), **injected("BONUS", 10)},
+            events=(("airlineshub", "falha.aplicada", "tempo"), ("exchange", "falha.corrupcao", None)),
+        )
+        print("9 cenários confirmados em até 5 s.", flush=True)
     finally:
         # O projeto e o volume são exclusivos desta execução.
         compose("down", "--volumes")

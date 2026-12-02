@@ -1,61 +1,55 @@
 $ python tests/parte2/bonus.py
 
 == Fidelity fora do ar (crash p=1, 60 s), IMDTravel reiniciado com bônus pendente ==
-  compra bonus-down-1-c4eec0: HTTP 201 em 0.759 s  body={"transactionId":"6e4ee0af-9d35-4c29-b52a-314ae324cede","flight":"IMD200","day":"2026-12-05","user":"bonus-down-385959","valueUSD":469.50,"valueBRL":2588.92,"rate":5.5142,"rateAsOf":"2026-12-02T14:10:11.091173037Z","bonus":469,"degraded":true,"degradations":["bonus-pending"]}
-  compra bonus-down-2-5ce5f5: HTTP 201 em 0.536 s  body={"transactionId":"436c90a3-0253-4cd4-aac4-e4cba816348a","flight":"IMD200","day":"2026-12-05","user":"bonus-down-385959","valueUSD":469.50,"valueBRL":2588.92,"rate":5.5142,"rateAsOf":"2026-12-02T14:10:11.091173037Z","bonus":469,"degraded":true,"degradations":["bonus-pending"]}
-  /sales do usuário: ['bonus-down-1-c4eec0', 'bonus-down-2-5ce5f5']
+  compra bonus-down-1-8ffd40: HTTP 201 em 1.459 s  body={"transactionId":"57331dd5-e589-4ddf-a0cc-296a6fcb9772","flight":"IMD200","day":"2026-12-05","user":"bonus-down-dc16d9","valueUSD":469.50,"valueBRL":2577.13,"rate":5.4891,"rateAsOf":"2026-12-02T20:58:22.201694922Z","bonus":469,"degraded":true,"degradations":["bonus-pending"]}
+  compra bonus-down-2-52b1fa: HTTP 201 em 0.625 s  body={"transactionId":"b292e50a-c129-49e2-9ca6-7ae95435f39d","flight":"IMD200","day":"2026-12-05","user":"bonus-down-dc16d9","valueUSD":469.50,"valueBRL":2577.13,"rate":5.4891,"rateAsOf":"2026-12-02T20:58:22.201694922Z","bonus":469,"degraded":true,"degradations":["bonus-pending"]}
+  /sales do usuário: ['bonus-down-1-8ffd40', 'bonus-down-2-52b1fa']
   bônus pendentes no SQLite antes do reinício: 2
   IMDTravel reiniciado (uptimeS=4); bônus pendentes no SQLite: 2
   Fidelity recriado sem falha
-  créditos apareceram após 3.9 s
-  /points bonus-down-385959: cid=bonus-down-1-c4eec0 créditos=1
-  /points bonus-down-385959: cid=bonus-down-2-5ce5f5 créditos=1
+  créditos apareceram após 3.4 s
+  /points bonus-down-dc16d9: cid=bonus-down-1-8ffd40 créditos=1
+  /points bonus-down-dc16d9: cid=bonus-down-2-52b1fa créditos=1
   bônus pendentes no SQLite: 0
-  eventos de bonus-down-1-c4eec0:
-    14:10:14.550  fidelity.bonus  error=RemoteProtocolError
-    14:10:14.567  bonus.attempt_failed  source=purchase  outcome=uncertain  reason=RemoteProtocolError  attempts=1
-    14:10:14.567  bonus.pending  
-    14:10:14.823  fidelity.points  error=ConnectError
-    14:10:14.824  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
-    14:10:16.829  fidelity.points  error=ConnectError
-    14:10:16.830  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
-    14:10:22.119  fidelity.points  error=ConnectError
-    14:10:22.119  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
-    14:10:24.123  fidelity.points  error=ConnectError
-    14:10:24.123  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
-    14:10:26.133  fidelity.points  error=ConnectError
-    14:10:26.133  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
-    14:10:28.141  fidelity.points  error=ConnectError
-    14:10:28.141  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
-    14:10:30.150  fidelity.points  error=ConnectError
-    14:10:30.151  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
-    14:10:32.159  fidelity.points  error=ConnectError
-    14:10:32.159  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
-    14:10:34.180  fidelity.points  status=200
-    14:10:34.181  bonus.check_deferred  source=worker
-    14:10:36.306  fidelity.points  status=200
-    14:10:36.315  fidelity.bonus  status=201
-    14:10:36.348  bonus.delivered  source=worker  outcome=delivered  attempts=2
-  eventos de bonus-down-2-5ce5f5:
-    14:10:15.673  fidelity.bonus  error=ConnectError
-    14:10:15.684  bonus.attempt_failed  source=purchase  outcome=not-sent  reason=ConnectError  attempts=1
-    14:10:15.684  bonus.pending  
-    14:10:34.278  fidelity.bonus  status=201
-    14:10:34.292  bonus.delivered  source=worker  outcome=delivered  attempts=2
+  eventos de bonus-down-1-8ffd40:
+    20:58:24.527  fidelity.bonus  error=RemoteProtocolError
+    20:58:24.564  bonus.attempt_failed  source=purchase  outcome=uncertain  reason=RemoteProtocolError  attempts=1
+    20:58:24.565  bonus.pending  reason=failed
+    20:58:26.032  fidelity.points  error=ConnectError
+    20:58:26.032  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
+    20:58:31.930  fidelity.points  error=ConnectError
+    20:58:31.930  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
+    20:58:33.938  fidelity.points  error=ConnectError
+    20:58:33.939  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
+    20:58:35.945  fidelity.points  error=ConnectError
+    20:58:35.946  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
+    20:58:41.961  fidelity.points  error=ConnectError
+    20:58:41.962  bonus.attempt_failed  source=worker  outcome=not-checked  reason=ConnectError
+    20:58:48.094  fidelity.points  status=200
+    20:58:48.095  bonus.check_deferred  source=worker
+    20:58:50.201  fidelity.points  status=200
+    20:58:50.209  fidelity.bonus  status=201
+    20:58:50.216  bonus.delivered  source=worker  outcome=delivered  attempts=2
+  eventos de bonus-down-2-52b1fa:
+    20:58:25.648  fidelity.bonus  error=ConnectError
+    20:58:25.656  bonus.attempt_failed  source=purchase  outcome=not-sent  reason=ConnectError  attempts=1
+    20:58:25.656  bonus.pending  reason=failed
+    20:58:48.184  fidelity.bonus  status=201
+    20:58:48.191  bonus.delivered  source=worker  outcome=delivered  attempts=2
   OK: 201 com bonus-pending, vendas em /sales, pendências mantidas no reinício e 1 crédito por compra
 
 == Fidelity pausado: tentativa de resultado incerto ==
-  compra bonus-pausa-e00b29: HTTP 201 em 1.728 s  body={"transactionId":"976de7c3-8dd6-4b9d-a560-69654ffc846c","flight":"IMD200","day":"2026-12-05","user":"bonus-pausa-c6e174","valueUSD":469.50,"valueBRL":2576.76,"rate":5.4883,"rateAsOf":"2026-12-02T14:11:04.654861321Z","bonus":469,"degraded":true,"degradations":["bonus-pending"]}
+  compra bonus-pausa-21db19: HTTP 201 em 1.466 s  body={"transactionId":"a7a4663e-fe99-40c0-83dc-5b095f3ca6f4","flight":"IMD200","day":"2026-12-05","user":"bonus-pausa-f224b1","valueUSD":469.50,"valueBRL":2582.25,"rate":5.5000,"rateAsOf":"2026-12-02T20:59:10.997917771Z","bonus":469,"degraded":true,"degradations":["bonus-pending"]}
   Fidelity retomado
-  créditos apareceram após 0.6 s
-  /points bonus-pausa-c6e174: cid=bonus-pausa-e00b29 créditos=1
+  créditos apareceram após 0.5 s
+  /points bonus-pausa-f224b1: cid=bonus-pausa-21db19 créditos=1
   bônus pendentes no SQLite: 0
-  eventos de bonus-pausa-e00b29:
-    14:11:08.954  fidelity.bonus  error=ReadTimeout
-    14:11:08.972  bonus.attempt_failed  source=purchase  outcome=uncertain  reason=ReadTimeout  attempts=1
-    14:11:08.972  bonus.pending  
-    14:11:10.451  fidelity.points  status=200
-    14:11:10.467  bonus.reconciled  source=worker  attempts=1
+  eventos de bonus-pausa-21db19:
+    20:59:21.843  fidelity.bonus  error=ReadTimeout
+    20:59:21.863  bonus.attempt_failed  source=purchase  outcome=uncertain  reason=ReadTimeout  attempts=1
+    20:59:21.863  bonus.pending  reason=failed
+    20:59:23.451  fidelity.points  status=200
+    20:59:23.479  bonus.reconciled  source=worker  attempts=1
   OK: a tentativa incerta resultou em exatamente 1 crédito
 
 P5 confirmada: a falha do Fidelity não derruba a compra e cada bônus entra uma vez.

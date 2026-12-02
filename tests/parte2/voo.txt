@@ -1,0 +1,23 @@
+$ python tests/parte2/voo.py
+
+== Cenários (a), (b) e (d): cache populado, hit sob Tempo e recusa em outra data ==
+  (a) saudável: HTTP 201 em 1.025s  valueUSD=469.5
+  OK (a): cache populado para (IMD200, 2026-12-05) com priceUSD=469.5
+  (b) compra 1: HTTP 201 em 2.366s  valueUSD=469.5
+       timeoutMs=1502ms  ageSec=10.257s  degradations=['flight-price-cached']
+  (b) compra 2: HTTP 201 em 2.162s  valueUSD=469.5
+       timeoutMs=1502ms  ageSec=13.328s  degradations=['flight-price-cached']
+  OK (b): 2 compras concluídas em < 5s usando cache sob falha Tempo de 15s
+  (d) outra data (2026-12-06): HTTP 504 em 3.252s  body={'error': 'flight-timeout', 'degraded': False, 'degradations': []}
+  OK (d): recusa para (IMD200, 2026-12-06) — estoque 2026-12-06 intacto (20/20), 2026-12-05=18/20
+
+== Cenário (c): recusa quando o cache de voo está vencido ==
+  seed válido: HTTP 201 em 1.047s  valueUSD=469.5
+  (c) cache vencido: HTTP 504 em 3.253s  body={'error': 'flight-timeout', 'degraded': False, 'degradations': []}
+  OK (c): cacheStatus=expired ageSec=14.709s maxAgeSec=2.0s, estoque intacto (20/20), 0 novas vendas
+
+== Cenário (e): sem preço em cache, a compra espera o /flight lento dentro do prazo ==
+  (e) sem cache: HTTP 201 em 3.713s  degraded=False
+  OK (e): /flight respondeu em 3069 ms, acima de FLIGHT_TIMEOUT_MS=1500, e a compra terminou em 3.713s sem degradação
+
+Todos os 5 cenários (a, b, c, d, e) de cache de voo confirmados!

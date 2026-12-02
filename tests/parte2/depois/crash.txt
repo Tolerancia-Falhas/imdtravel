@@ -1,0 +1,74 @@
+$ bash ./cenario.sh crash 1 10 5
+
+== Cenário: crash
+   falha no endpoint de BONUS, serviço fidelity: FAULT_BONUS_P=1 FAULT_BONUS_TTL_SEC=10
+   5 compras de IMD200 em 2026-12-05 para o usuário cen1796245723, uma a cada 1 s
+
+== Preparando: recriando AirlinesHub, Exchange e Fidelity (falha ligada em fidelity)
+   pronto: estoque reiniciado, falha ligada em fidelity, IMDTravel reiniciado
+
+== Compras
+   nº   t(s)   status duração   resultado
+   1    +0     201    1.222191s valueBRL=2577.27  rate=5.4894
+   2    +1     201    0.616980s valueBRL=2577.27  rate=5.4894
+   3    +2     201    0.605217s valueBRL=2577.27  rate=5.4894
+   4    +3     201    0.598387s valueBRL=2577.27  rate=5.4894
+   5    +4     201    0.786029s valueBRL=2577.27  rate=5.4894
+
+== Balanço
+   esperando o Fidelity voltar para contar os bônus...
+   compras respondidas com 201                  5 de 5
+   compras respondidas com 500                  0
+   assentos consumidos no AirlinesHub           5  (estoque 20 → 15)
+   vendas registradas no IMDTravel (/sales)     5
+   bônus creditados no Fidelity                 0
+
+   ⚠ 5 assento(s) vendido(s) sem bônus creditado
+
+== Caminho da compra cen1796245723-1 pelos logs (X-Correlation-Id)
+   21:09:07.860  airlineshub  requisicao.recebida  /flight?flight=IMD200&day=2026-12-05
+   21:09:07.907  airlineshub  resposta.enviada  ms=47  /flight?flight=IMD200&day=2026-12-05  status=200
+   21:09:07.910  imdtravel  airlineshub.flight  ms=55  status=200
+   21:09:07.917  exchange  requisicao.recebida  /convert
+   21:09:07.953  exchange  resposta.enviada  ms=37  /convert  status=200
+   21:09:07.955  imdtravel  exchange.convert  ms=45  status=200
+   21:09:07.957  airlineshub  requisicao.recebida  /sell
+   21:09:08.765  airlineshub  resposta.enviada  ms=808  /sell  status=201
+   21:09:08.766  imdtravel  airlineshub.sell  ms=811  status=201
+   21:09:08.786  imdtravel  sales.record  ms=19
+   21:09:08.793  fidelity  requisicao.recebida  /bonus
+   21:09:08.794  fidelity  falha.disparada  tipo=crash
+   21:09:08.795  fidelity  falha.aplicada  ms=0  tipo=crash
+   21:09:08.796  fidelity  resposta.omitida  ms=3  /bonus  statusOmitido=200
+   21:09:08.801  imdtravel  fidelity.bonus  ms=14
+   21:09:08.833  imdtravel  bonus.attempt_failed  ms=47
+   21:09:08.833  imdtravel  bonus.pending  ms=0
+   21:09:08.846  imdtravel  http.request  ms=992  /buyTicket  status=201
+   21:09:10.485  imdtravel  circuit.rejected  ms=0
+   21:09:12.486  imdtravel  circuit.rejected  ms=0
+   21:09:14.487  imdtravel  circuit.rejected  ms=0
+   21:09:16.490  imdtravel  circuit.half_open  ms=0
+   21:09:16.493  imdtravel  bonus.attempt_failed  ms=0
+   21:09:16.493  imdtravel  circuit.opened  ms=0
+   21:09:16.493  imdtravel  fidelity.points  ms=3
+   21:09:18.495  imdtravel  circuit.rejected  ms=0
+   21:09:20.501  imdtravel  circuit.rejected  ms=0
+
+== Eventos da falha em fidelity (todas as compras)
+   21:09:08.794  cen1796245723-1  falha.disparada  fimJanela=21:09:18.794
+   21:09:08.795  cen1796245723-1  falha.aplicada  ms=0  disparou=true  fimJanela=21:09:18.794
+   21:09:08.796  cen1796245723-1  resposta.omitida  ms=3
+   21:09:08.802  -  falha.crash.inicio  fimJanela=21:09:18.794
+   21:09:18.800  -  falha.crash.fim  ms=10005
+
+   falha desligada: fidelity recriado com os valores padrão (e IMDTravel reiniciado)
+
+$ docker compose exec -T imdtravel curl -s "http://fidelity:8080/points?user=cen1796245723" | jq -c '.entries[] | {cid, bonus}'
+{"cid":"cen1796245723-3","bonus":469}
+{"cid":"cen1796245723-4","bonus":469}
+{"cid":"cen1796245723-5","bonus":469}
+{"cid":"cen1796245723-1","bonus":469}
+{"cid":"cen1796245723-2","bonus":469}
+
+$ curl -s http://localhost:8082/sales | jq -c '[.[] | select(.user == "cen1796245723")] | length'
+5

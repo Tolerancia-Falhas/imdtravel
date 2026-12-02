@@ -1,0 +1,40 @@
+$ docker compose run --rm --no-deps -v "$(pwd)/tests:/app/tests:ro" imdtravel python -m unittest discover -v -s tests/parte2 -p "test_*.py" > /dev/null
+
+/usr/local/lib/python3.14/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+  from starlette.testclient import TestClient as TestClient  # noqa
+test_credit_that_arrives_late_is_found_on_second_check (test_bonus_unit.BonusTests.test_credit_that_arrives_late_is_found_on_second_check) ... ok
+test_fidelity_down_returns_201_and_worker_delivers_after_restart (test_bonus_unit.BonusTests.test_fidelity_down_returns_201_and_worker_delivers_after_restart) ... ok
+test_fidelity_failure_restarts_the_double_check (test_bonus_unit.BonusTests.test_fidelity_failure_restarts_the_double_check) ... ok
+test_healthy_fidelity_credits_once_without_degradation (test_bonus_unit.BonusTests.test_healthy_fidelity_credits_once_without_degradation) ... ok
+test_lost_response_is_reconciled_without_second_credit (test_bonus_unit.BonusTests.test_lost_response_is_reconciled_without_second_credit) ... ok
+test_reused_correlation_id_counts_each_sale (test_bonus_unit.BonusTests.test_reused_correlation_id_counts_each_sale) ... ok
+test_sale_and_bonus_are_written_in_one_transaction (test_bonus_unit.BonusTests.test_sale_and_bonus_are_written_in_one_transaction) ... ok
+test_uncertain_attempt_without_credit_is_resent_once (test_bonus_unit.BonusTests.test_uncertain_attempt_without_credit_is_resent_once) ... ok
+test_cancelled_probe_reopens (test_circuit_unit.CircuitBreakerStateTests.test_cancelled_probe_reopens) ... ok
+test_failed_probe_reopens_and_restarts_the_interval (test_circuit_unit.CircuitBreakerStateTests.test_failed_probe_reopens_and_restarts_the_interval) ... ok
+test_half_open_allows_a_single_probe_and_closes_on_success (test_circuit_unit.CircuitBreakerStateTests.test_half_open_allows_a_single_probe_and_closes_on_success) ... ok
+test_late_failure_while_open_does_not_extend_the_interval (test_circuit_unit.CircuitBreakerStateTests.test_late_failure_while_open_does_not_extend_the_interval) ... ok
+test_opens_after_consecutive_failures_and_rejects (test_circuit_unit.CircuitBreakerStateTests.test_opens_after_consecutive_failures_and_rejects) ... ok
+test_released_call_while_closed_is_not_a_failure (test_circuit_unit.CircuitBreakerStateTests.test_released_call_while_closed_is_not_a_failure) ... ok
+test_settled_permit_ignores_later_calls (test_circuit_unit.CircuitBreakerStateTests.test_settled_permit_ignores_later_calls) ... ok
+test_success_resets_the_failure_count (test_circuit_unit.CircuitBreakerStateTests.test_success_resets_the_failure_count) ... ok
+test_bonus_circuit_skips_fidelity_and_worker_delivers_after_recovery (test_circuit_unit.CircuitInPurchaseTests.test_bonus_circuit_skips_fidelity_and_worker_delivers_after_recovery) ... ok
+test_sell_circuit_fails_fast_without_consuming_seats_and_recovers (test_circuit_unit.CircuitInPurchaseTests.test_sell_circuit_fails_fast_without_consuming_seats_and_recovers) ... ok
+test_scenarios_a_b_c_d (test_exchange_unit.BuyTicketExchangeFlowTests.test_scenarios_a_b_c_d) ... ok
+test_cache_empty_hit_expired_and_monotonic_update (test_exchange_unit.ExchangeCacheTests.test_cache_empty_hit_expired_and_monotonic_update) ... ok
+test_cache_thread_safety (test_exchange_unit.ExchangeCacheTests.test_cache_thread_safety) ... ok
+test_accepts_valid_boundary_and_interior_rates (test_exchange_unit.ExchangeValidationTests.test_accepts_valid_boundary_and_interior_rates) ... ok
+test_rejects_invalid_as_of (test_exchange_unit.ExchangeValidationTests.test_rejects_invalid_as_of) ... ok
+test_rejects_invalid_rates (test_exchange_unit.ExchangeValidationTests.test_rejects_invalid_rates) ... ok
+test_rejects_non_finite_json_constants_and_malformed_json (test_exchange_unit.ExchangeValidationTests.test_rejects_non_finite_json_constants_and_malformed_json) ... ok
+test_scenarios_a_b_c_d_plus_404_and_sold_out (test_flight_unit.BuyTicketFlightFlowTests.test_scenarios_a_b_c_d_plus_404_and_sold_out) ... ok
+test_waits_for_slow_flight_only_when_there_is_no_cached_price (test_flight_unit.BuyTicketFlightFlowTests.test_waits_for_slow_flight_only_when_there_is_no_cached_price) ... ok
+test_parse_flight_payload_validation (test_flight_unit.FlightCacheUnitTests.test_parse_flight_payload_validation) ... ok
+test_strict_flight_day_keying_and_expiration (test_flight_unit.FlightCacheUnitTests.test_strict_flight_day_keying_and_expiration) ... ok
+test_thread_safety (test_flight_unit.FlightCacheUnitTests.test_thread_safety) ... ok
+test_etapa6_scenarios_a_b_c_d (test_sell_omission_unit.SellOmissionAndDegradationsTests.test_etapa6_scenarios_a_b_c_d) ... ok
+
+----------------------------------------------------------------------
+Ran 31 tests in 15.866s
+
+OK

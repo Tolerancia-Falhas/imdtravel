@@ -1,0 +1,42 @@
+$ bash ./cenario.sh normal 0 0 5
+
+== Cenário: normal
+   5 compras de IMD200 em 2026-12-05 para o usuário cen1796245569, uma a cada 1 s
+
+== Preparando: recriando AirlinesHub, Exchange e Fidelity
+   pronto: estoque reiniciado, IMDTravel reiniciado
+
+== Compras
+   nº   t(s)   status duração   resultado
+   1    +0     201    1.565928s valueBRL=2590.14  rate=5.5168
+   2    +1     201    0.979722s valueBRL=2590.14  rate=5.5168
+   3    +2     201    0.646957s valueBRL=2590.14  rate=5.5168
+   4    +3     201    0.718887s valueBRL=2590.14  rate=5.5168
+   5    +4     201    0.840846s valueBRL=2590.14  rate=5.5168
+
+== Balanço
+   compras respondidas com 201                  5 de 5
+   compras respondidas com 500                  0
+   assentos consumidos no AirlinesHub           5  (estoque 20 → 15)
+   vendas registradas no IMDTravel (/sales)     5
+   bônus creditados no Fidelity                 5
+
+   ✓ estoque, vendas e bônus batem
+
+== Caminho da compra cen1796245569-1 pelos logs (X-Correlation-Id)
+   21:06:37.538  airlineshub  requisicao.recebida  /flight?flight=IMD200&day=2026-12-05
+   21:06:37.599  airlineshub  resposta.enviada  ms=64  /flight?flight=IMD200&day=2026-12-05  status=200
+   21:06:37.601  imdtravel  airlineshub.flight  ms=74  status=200
+   21:06:37.609  exchange  requisicao.recebida  /convert
+   21:06:37.652  exchange  resposta.enviada  ms=46  /convert  status=200
+   21:06:37.655  imdtravel  exchange.convert  ms=54  status=200
+   21:06:37.658  airlineshub  requisicao.recebida  /sell
+   21:06:38.560  airlineshub  resposta.enviada  ms=901  /sell  status=201
+   21:06:38.561  imdtravel  airlineshub.sell  ms=906  status=201
+   21:06:38.616  imdtravel  sales.record  ms=53
+   21:06:38.687  fidelity  requisicao.recebida  /bonus
+   21:06:38.859  fidelity  resposta.enviada  ms=204  /bonus  status=201
+   21:06:38.860  imdtravel  fidelity.bonus  ms=244  status=201
+   21:06:38.882  imdtravel  bonus.delivered  ms=266
+   21:06:38.883  imdtravel  http.request  ms=1359  /buyTicket  status=201
+
