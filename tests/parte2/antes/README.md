@@ -1,14 +1,14 @@
-# Parte 2 · Medições da BASELINE
+# Medições da BASELINE com falhas
 
-Executamos os cenários em 29/11/2026, no Windows com Docker Desktop e Git Bash. O código Python e as dependências da aplicação correspondem à tag `BASELINE` (`7e5089e`). O ambiente da etapa 1 (`7c41a6c`) usa as imagens `:parte2` do professor para injetar as falhas.
+Antes de mexer no código, rodamos os cinco cenários com a versão da Parte 1 para ter com o que comparar depois. Fizemos isso em 29/11/2026, no Windows com Docker Desktop e Git Bash. O código do IMDTravel é o da tag `BASELINE` (`7e5089e`), e o ambiente é o do commit `7c41a6c`, que já usa as imagens `:parte2` das dependências, com a injeção de falhas.
 
-Cada cenário disparou cinco compras para o mesmo voo (`IMD200`, dia `2026-12-05`) e para um usuário próprio, com intervalo configurado de um segundo entre os disparos. O script recria as dependências e começa cada cenário com 20 assentos. Usamos um projeto Compose separado, com seu próprio volume SQLite, na porta `8082`.
+Em cada cenário disparamos cinco compras do mesmo voo (`IMD200`, dia `2026-12-05`), com um usuário diferente por cenário e um segundo entre um disparo e outro. O script recria as dependências, então todo cenário começa com 20 assentos. Rodamos tudo num projeto Compose separado, com volume SQLite próprio, na porta `8082`.
 
-## Resultados observados
+## Resultados
 
-Os tempos da tabela são as durações medidas pelo `curl` no cliente, arredondadas para duas casas decimais. Os arquivos de saída preservam os valores por compra e os eventos correlacionados.
+Os tempos são os medidos pelo `curl` no cliente, arredondados para duas casas decimais. Os arquivos de cada cenário têm os valores de cada compra e os eventos dos logs.
 
-| Cenário | Probabilidade | Duração da falha | Respostas HTTP | Menor–maior duração | Assentos consumidos | Vendas em `/sales` | Bônus em `/points` |
+| Cenário | Probabilidade | Duração da falha | Respostas HTTP | Menor e maior duração | Assentos consumidos | Vendas no `/sales` | Bônus no `/points` |
 |---|---:|---:|---|---:|---:|---:|---:|
 | [Normal](normal.txt) | 0 | 0 s | 5 × `201` | 0,85–1,08 s | 5 | 5 | 5 |
 | [Tempo](tempo.txt) | 1 | 3 s | 5 × `201` | 1,52–4,19 s | 5 | 5 | 5 |
@@ -16,14 +16,17 @@ Os tempos da tabela são as durações medidas pelo `curl` no cliente, arredonda
 | [Omissão](omissao.txt) | 1 | 5 s | 5 × `500` | 1,94–54,82 s | 5 | 0 | 0 |
 | [Crash](crash.txt) | 1 | 10 s | 5 × `500` | 0,66–1,12 s | 5 | 0 | 0 |
 
-- **Tempo.** A consulta lenta elevou a maior duração observada de 1,08 s para 4,19 s. As cinco vendas e os cinco bônus chegaram.
-- **Resposta.** Três vendas foram confirmadas e gravadas com taxa fora da faixa, duas com taxa zero e uma com taxa `54838000`. A taxa negativa gerou `500` na validação do registro da venda, após o consumo de um assento e o crédito do bônus. A taxa não numérica gerou `500` na conversão, antes do `/sell`.
-- **Omissão.** O AirlinesHub consumiu os cinco assentos e omitiu as confirmações. A primeira compra durou 54,82 s na medição do cliente. No log do IMDTravel, a mesma compra levou 5.066 ms, dos quais 5.004 ms foram na chamada ao `/sell`. A origem da diferença entre as duas medições não foi determinada.
-- **Crash.** A queda do Fidelity fez as cinco compras retornarem erro depois de consumir os assentos. Após a recuperação, a consulta ao Fidelity encontrou zero bônus para o usuário do cenário.
+No cenário **Tempo**, a consulta lenta fez a maior duração subir de 1,08 s para 4,19 s, mas as cinco vendas e os cinco bônus chegaram.
 
-## Reprodução
+O **Resposta** foi o mais grave. Três vendas foram confirmadas e gravadas com taxa fora da faixa: duas com taxa zero e uma com taxa `54838000`. A taxa negativa deu `500` na validação do registro da venda, mas só depois de consumir um assento e creditar o bônus. A taxa não numérica deu `500` na conversão, antes do `/sell`.
 
-No Git Bash, a partir do commit da etapa 1, com Docker, `curl` e `jq` disponíveis:
+Na **Omissão**, o AirlinesHub consumiu os cinco assentos e não devolveu nenhuma confirmação. A primeira compra levou 54,82 s no `curl`. No log do IMDTravel, a mesma compra levou 5.066 ms, sendo 5.004 ms na chamada ao `/sell`. Não descobrimos de onde vem essa diferença entre as duas medições.
+
+No **Crash**, a queda do Fidelity fez as cinco compras responderem erro depois de consumir os assentos. Depois que o Fidelity voltou, não havia nenhum bônus para o usuário do cenário.
+
+## Como repetir
+
+No Git Bash, a partir do commit `7c41a6c`, com Docker, `curl` e `jq` instalados:
 
 ```bash
 export COMPOSE_PROJECT_NAME=imdtravel-baseline-cenarios
@@ -40,4 +43,4 @@ bash ./cenario.sh crash 1 10 5
 docker compose down
 ```
 
-Os argumentos após o nome do cenário são a probabilidade da falha, a duração da janela em segundos e o número de compras. O cenário `resposta` sorteia a variante da taxa inválida a cada requisição. Para comparar com a versão final, use os mesmos argumentos e registre as variantes que aparecerem nos logs.
+Depois do nome do cenário vêm a probabilidade da falha, a duração da janela em segundos e o número de compras. No cenário `resposta`, a variante da taxa inválida é sorteada a cada requisição, então para comparar com a versão final é bom usar os mesmos argumentos e anotar as variantes que aparecerem nos logs.

@@ -1,8 +1,10 @@
 # IMDTravel
 
-Trabalho da disciplina de Tolerância a Falhas (DIMAp/UFRN). A entrega da Parte 1 está na tag `BASELINE`, e a da Parte 2, na tag `FAULT-TOLERANT`. Na Parte 2, as dependências usam as imagens do professor com injeção de falhas, e o IMDTravel passou a tolerar essas falhas.
+Este é o IMDTravel, o serviço de compra de passagens que desenvolvemos no projeto da disciplina de Tolerância a Falhas (DIMAp/UFRN). A versão da Parte 1 está na tag `BASELINE` e a da Parte 2 na tag `FAULT-TOLERANT`.
 
-O IMDTravel recebe o pedido de compra de uma passagem e faz quatro chamadas, sempre nesta ordem: consulta o voo no AirlinesHub (`GET /flight`), pega a taxa do dólar no Exchange (`GET /convert`), vende o assento no AirlinesHub (`POST /sell`) e credita os pontos no Fidelity (`POST /bonus`). Nós implementamos só o IMDTravel. Os outros três serviços são as imagens Docker fornecidas pelo professor.
+Para cada pedido de compra, o IMDTravel faz quatro chamadas, sempre na mesma ordem: consulta o voo no AirlinesHub (`GET /flight`), busca a taxa do dólar no Exchange (`GET /convert`), vende o assento no AirlinesHub (`POST /sell`) e credita os pontos no Fidelity (`POST /bonus`). Nós implementamos só o IMDTravel. Os outros três serviços são as imagens Docker fornecidas pelo professor.
+
+Na Parte 2, as dependências usam as imagens do professor com injeção de falhas, e o IMDTravel passou a tolerar essas falhas. Antes de mudar o código, medimos o que acontecia com a versão da Parte 1.
 
 ## Equipe
 
@@ -10,31 +12,31 @@ O IMDTravel recebe o pedido de compra de uma passagem e faz quatro chamadas, sem
 - João Victor
 - Victor Emmanuel
 
-## Linguagem e framework
+## Tecnologias
 
-O IMDTravel foi feito em **Python 3.14** e roda na imagem `python:3.14-slim`.
+Escrevemos o IMDTravel em Python 3.14, na imagem `python:3.14-slim`, com estas bibliotecas:
 
-| Biblioteca | Para que usamos |
+- FastAPI 0.165, para as rotas e para validar o pedido. Se faltar algum campo, vier valor vazio ou o JSON estiver quebrado, a resposta é `400`.
+- Uvicorn 0.54, o servidor que roda a aplicação no container.
+- HTTPX 0.28.1, para chamar as dependências de forma assíncrona. Cada chamada recebe só o tempo que ainda sobra para a compra.
+- SQLite, para guardar as vendas e os bônus pendentes. O arquivo fica no volume `sales-data`, então não foi preciso mais nenhum container.
+
+O código está dividido assim:
+
+| Arquivo | Conteúdo |
 |---|---|
-| FastAPI 0.165 | Cria as rotas e valida o pedido. Se faltar um campo, um valor vier vazio ou o JSON vier quebrado, a resposta é `400`. |
-| Uvicorn 0.54 | Servidor que roda a aplicação dentro do container. |
-| HTTPX 0.28.1 | Faz as chamadas assíncronas aos outros três serviços usando o tempo que resta para a compra. |
-| SQLite | Guarda as vendas e os bônus pendentes num arquivo dentro do volume `sales-data`, sem precisar de outro container. |
-
-| Arquivo | O que faz |
-|---|---|
-| [`imdtravel/main.py`](imdtravel/main.py) | Rotas `/buyTicket`, `/sales` e `/health`, fluxo de compra, prazo total e `X-Correlation-Id` |
+| [`imdtravel/main.py`](imdtravel/main.py) | Rotas `/buyTicket`, `/sales` e `/health`, o fluxo da compra, o prazo total e o `X-Correlation-Id` |
 | [`imdtravel/exchange.py`](imdtravel/exchange.py) | Validação da taxa de câmbio e cache da última taxa válida |
-| [`imdtravel/flight.py`](imdtravel/flight.py) | Validação da resposta de `GET /flight` e cache de preço por (voo, dia) |
-| [`imdtravel/bonus.py`](imdtravel/bonus.py) | Entrega do bônus: tentativa na compra, worker de reenvio e reconciliação com o Fidelity |
-| [`imdtravel/circuit.py`](imdtravel/circuit.py) | Disjuntor por operação |
-| [`imdtravel/sales.py`](imdtravel/sales.py) | Tabelas `sales` e `bonuses` no SQLite; venda e bônus pendente gravados na mesma transação |
-| [`imdtravel/logging.py`](imdtravel/logging.py) | Logs em JSON, um por linha, com `ts`, `svc`, `cid`, `event` e `ms` |
-| [`imdtravel/config.py`](imdtravel/config.py) | Leitura e validação de todas as variáveis de ambiente |
+| [`imdtravel/flight.py`](imdtravel/flight.py) | Validação da resposta do `GET /flight` e cache de preço por (voo, dia) |
+| [`imdtravel/bonus.py`](imdtravel/bonus.py) | Entrega do bônus: tentativa durante a compra, worker de reenvio e conferência no Fidelity |
+| [`imdtravel/circuit.py`](imdtravel/circuit.py) | Disjuntor de cada operação |
+| [`imdtravel/sales.py`](imdtravel/sales.py) | Tabelas `sales` e `bonuses` no SQLite, com a venda e o bônus pendente gravados na mesma transação |
+| [`imdtravel/logging.py`](imdtravel/logging.py) | Logs em JSON, uma linha por evento, com `ts`, `svc`, `cid`, `event` e `ms` |
+| [`imdtravel/config.py`](imdtravel/config.py) | Leitura e validação das variáveis de ambiente |
 
-## Como executar
+## Como subir
 
-É preciso ter o Docker Desktop aberto. No terminal (no Windows, usamos o Git Bash), na pasta do repositório:
+Precisa do Docker Desktop aberto. No terminal, na pasta do repositório (no Windows usamos o Git Bash):
 
 ```bash
 docker compose up -d --build --wait
@@ -42,9 +44,9 @@ docker compose ps
 curl http://localhost:8080/health
 ```
 
-O `--wait` só devolve o terminal quando os quatro serviços estão `healthy`. Não há nenhum passo manual antes. Só o IMDTravel tem porta exposta, a `8080`.
+O `--wait` só libera o terminal quando os quatro serviços ficam `healthy`, e não tem nenhum passo manual antes. Só o IMDTravel expõe porta, a `8080`. Se ela estiver ocupada, suba com `IMDTRAVEL_HOST_PORT=8082 docker compose up -d --build --wait` e use `http://localhost:8082`.
 
-Para fazer uma compra e ver o registro de vendas:
+Para fazer uma compra e ver as vendas registradas:
 
 ```bash
 curl -i -H 'Content-Type: application/json' \
@@ -55,24 +57,19 @@ curl http://localhost:8080/sales
 
 | Rota | O que faz |
 |---|---|
-| `POST /buyTicket` | Recebe `{ flight, day, user }`. Os códigos de resposta estão na seção [Resposta da compra](#resposta-da-compra). |
+| `POST /buyTicket` | Recebe `{ flight, day, user }`. As respostas possíveis estão em [Resposta da compra](#resposta-da-compra). |
 | `GET /sales` | Lista as vendas gravadas, com `correlationId`, `transactionId`, voo, dia, usuário, valores e instante. |
 | `GET /health` | Responde `200` com `status` e `uptimeS` quando o banco de vendas está acessível, e `503` quando não está. |
 
-Toda resposta traz o cabeçalho `X-Correlation-Id`. Se o pedido já tiver um, o IMDTravel usa o mesmo. Se não tiver, ele gera um. Esse id vai nas quatro chamadas e aparece em cada linha de log da compra:
+Toda resposta volta com o cabeçalho `X-Correlation-Id`. Se o pedido já trouxer um, o IMDTravel usa o mesmo; se não, ele cria um. Esse id vai junto nas quatro chamadas e aparece em todas as linhas de log da compra, então dá para seguir uma compra assim:
 
 ```bash
 docker compose logs --no-log-prefix imdtravel | grep <cid>
 ```
 
-| Comando | O que faz |
-|---|---|
-| `docker compose down` | Remove os containers e mantém as vendas no volume `sales-data`. |
-| `docker compose down -v` | Remove também o volume e apaga as vendas. |
+Para parar, `docker compose down` remove os containers e mantém as vendas no volume `sales-data`. Com `docker compose down -v`, o volume também é apagado.
 
-Se a porta `8080` estiver ocupada, suba com `IMDTRAVEL_HOST_PORT=8082 docker compose up -d --build --wait` e use `http://localhost:8082`.
-
-O IMDTravel lê estas variáveis de endereço, já definidas no `docker-compose.yml`. Os parâmetros das estratégias de tolerância estão em [Parâmetros](#parâmetros-das-estratégias).
+Os endereços das dependências e a pasta do banco já estão definidos no `docker-compose.yml`. Os parâmetros das estratégias de tolerância a falhas estão em [Parâmetros das estratégias](#parâmetros-das-estratégias).
 
 | Variável | Valor |
 |---|---|
@@ -81,98 +78,104 @@ O IMDTravel lê estas variáveis de endereço, já definidas no `docker-compose.
 | `FIDELITY_URL` | `http://fidelity:8080` |
 | `SALES_DIR` | `/data` |
 
-Se uma rede com inspeção TLS impedir o download das dependências, forneça o certificado raiz confiável da rede como segredo de build `pip_ca` em um `docker-compose.override.yml` local.
+Se a rede tiver inspeção TLS e o `pip` não conseguir baixar os pacotes durante o build, dá para passar o certificado raiz da rede como segredo de build `pip_ca` num `docker-compose.override.yml` local.
 
-### Referência do professor
+### Ligando as falhas
 
-O [`docker-compose.hub.yml`](docker-compose.hub.yml) sobe os quatro serviços com as imagens do professor, inclusive o IMDTravel de referência. Usamos essa versão para comparar com a nossa. As duas usam a porta `8080`, então é preciso subir uma de cada vez.
+O `docker-compose.yml` usa as imagens `:parte2` do AirlinesHub, do Exchange e do Fidelity, que são as que têm injeção de falhas, e compila o nosso IMDTravel. Cada operação tem um tipo de falha fixo, controlado por duas variáveis: a probabilidade e a duração da falha em segundos. Todas começam em `0`, ou seja, sem falha.
 
-```bash
-docker compose -f docker-compose.hub.yml up -d --wait
-COMPOSE_FILE=docker-compose.hub.yml bash ./testes.sh --com-falhas
-docker compose -f docker-compose.hub.yml down
-```
-
-### Cenários da Parte 2
-
-O `docker-compose.yml` usa por padrão as imagens `:parte2` do AirlinesHub, Exchange e Fidelity e compila o nosso IMDTravel em Python. As oito variáveis abaixo têm valor padrão `0`.
-
-| Cenário | Operação | Probabilidade | Duração em segundos |
+| Cenário | Operação | Probabilidade | Duração (s) |
 |---|---|---|---|
 | `tempo` | `GET /flight` | `FAULT_FLIGHT_P` | `FAULT_FLIGHT_TTL_SEC` |
 | `resposta` | `GET /convert` | `FAULT_CONVERT_P` | `FAULT_CONVERT_TTL_SEC` |
 | `omissao` | `POST /sell` | `FAULT_SELL_P` | `FAULT_SELL_TTL_SEC` |
 | `crash` | `POST /bonus` | `FAULT_BONUS_P` | `FAULT_BONUS_TTL_SEC` |
 
-Com o ambiente no ar, rode o [cenário do professor](https://github.com/gibeonufrn/projeto-tolerancia/blob/c1ea3de/cenario.sh). Ele usa `bash`, `curl` e `jq` no terminal. No Windows, rode pelo Git Bash.
+Para ver uma falha acontecendo, usamos o [`cenario.sh`](cenario.sh), que precisa de `bash`, `curl` e `jq` (no Windows, pelo Git Bash). Com o sistema no ar:
 
 ```bash
 bash ./cenario.sh normal 0 0 1
 ```
 
-A execução acima faz uma compra sem falhas e mostra o status HTTP, a duração e as contagens de assentos consumidos, vendas registradas e bônus creditados. Cada execução recria as dependências e reinicia o estoque. O SQLite do IMDTravel fica no volume `sales-data`.
+Os argumentos são o cenário, a probabilidade, a duração da falha e quantas compras fazer. O exemplo acima faz uma compra sem falha e mostra o status HTTP, a duração, os assentos consumidos, as vendas registradas e os bônus creditados. Cada execução recria as dependências e volta o estoque ao início, mas as vendas do IMDTravel continuam no volume `sales-data`.
 
-As [medições da BASELINE sob as falhas da Parte 2](tests/parte2/antes/README.md) incluem os parâmetros, as 25 respostas de compra e os totais por cenário. Os [mesmos cenários na versão final](tests/parte2/depois/README.md) trazem a comparação antes × depois.
+Rodamos os cinco cenários duas vezes: [com a versão da Parte 1](tests/parte2/antes/README.md) e [com a versão final](tests/parte2/depois/README.md). A comparação entre as duas está no segundo link.
 
 ## Resposta da compra
 
-| Status | Quando | Corpo |
+| Status | Quando acontece | Corpo |
 |---|---|---|
 | `201` | O AirlinesHub confirmou a venda (`POST /sell` respondeu 201). | `transactionId`, `flight`, `day`, `user`, `valueUSD`, `valueBRL`, `rate`, `rateAsOf`, `bonus`, `degraded` e `degradations` |
-| `200` | O `POST /sell` foi enviado, mas a confirmação não chegou (omissão). O IMDTravel não sabe se o assento foi vendido e não repete o pedido. | `status: "unknown"`, `flight`, `day`, `user`, os valores calculados, `message`, `degraded: true` e `degradations` |
+| `200` | O `POST /sell` foi enviado, mas a confirmação não voltou (omissão). O IMDTravel não sabe se o assento foi vendido e não repete o pedido. | `status: "unknown"`, `flight`, `day`, `user`, os valores calculados, `message`, `degraded: true` e `degradations` |
 | `400` | Pedido inválido. | `error` |
 | `404` | Voo ou dia fora do catálogo. | `error: "not-found"`, `degraded`, `degradations` |
 | `409` | Voo esgotado. | `error: "sold-out"`, `degraded`, `degradations` |
-| `500` | Dependência indisponível sem alternativa: `flight-unavailable`, `exchange-rate-unavailable` ou `sell-unavailable`. Nesses casos o `/sell` não foi enviado, então nenhum assento foi consumido. | `error`, `degraded`, `degradations` |
-| `504` | O `/flight` não respondeu a tempo e não havia preço em cache (`flight-timeout`), ou o prazo total se esgotou (`purchase-timeout`). | `error`, `degraded`, `degradations` |
+| `500` | Uma dependência falhou e não havia alternativa: `flight-unavailable`, `exchange-rate-unavailable` ou `sell-unavailable`. Nesses casos o `/sell` não chegou a ser enviado, então nenhum assento foi consumido. | `error`, `degraded`, `degradations` |
+| `504` | O `/flight` não respondeu a tempo e não havia preço em cache (`flight-timeout`), ou o prazo total acabou (`purchase-timeout`). | `error`, `degraded`, `degradations` |
 
-`degraded` é `true` quando a compra usou alguma alternativa. `degradations` lista quais:
+Quando a compra só dá certo usando alguma alternativa, a resposta vem com `degraded: true`, e `degradations` diz qual foi:
 
 | Valor | Significado |
 |---|---|
 | `flight-price-cached` | O `GET /flight` falhou ou demorou, e o preço veio do cache do mesmo (voo, dia), com no máximo `FLIGHT_CACHE_MAX_AGE_SEC` de idade. |
-| `exchange-rate-cached` | O `GET /convert` falhou ou veio inválido, e a taxa veio da última taxa válida, com no máximo `EXCHANGE_CACHE_MAX_AGE_SEC` de idade. |
+| `exchange-rate-cached` | O `GET /convert` falhou ou veio inválido, e usamos a última taxa válida, com no máximo `EXCHANGE_CACHE_MAX_AGE_SEC` de idade. |
 | `sell-confirmation-unknown` | Omissão no `POST /sell`: resposta `200` com `status: "unknown"`. |
-| `bonus-pending` | A venda foi confirmada e gravada, mas o bônus ainda não foi creditado. Ele está gravado no SQLite e é entregue, uma única vez, quando o Fidelity voltar. |
+| `bonus-pending` | A venda foi confirmada e gravada, mas o bônus ainda não foi creditado. Ele fica guardado no SQLite e é entregue uma única vez quando o Fidelity voltar. |
 
 ## Parâmetros das estratégias
 
-Todos são variáveis de ambiente com valor padrão no [`docker-compose.yml`](docker-compose.yml). O [`config.py`](imdtravel/config.py) valida cada um, e um valor inválido impede o IMDTravel de subir.
+Todos os parâmetros são variáveis de ambiente com valor padrão no [`docker-compose.yml`](docker-compose.yml). O [`config.py`](imdtravel/config.py) confere os valores quando o IMDTravel sobe, e se algum for inválido o serviço não inicia.
 
-| Variável | Valor | Justificativa |
+| Variável | Valor | Por que esse valor |
 |---|---|---|
-| `PURCHASE_TIMEOUT_MS` | `5000` | É o limite de P1, contado da chegada da requisição. |
-| `PURCHASE_RESPONSE_MARGIN_MS` | `250` | Tempo reservado para montar e enviar a resposta depois de interromper o processamento. Com ele, o `504` sai em cerca de 4,75 s ([prazo.txt](tests/parte2/prazo.txt)). |
-| `EXCHANGE_RATE_MIN` / `EXCHANGE_RATE_MAX` | `5.0` / `6.0` | É a faixa de P2, igual a `EXCHANGE_MIN`/`EXCHANGE_MAX` do Exchange. |
-| `EXCHANGE_CACHE_MAX_AGE_SEC` | `60` | A idade é contada a partir do `asOf` informado pelo Exchange. A taxa muda no máximo 0,3% a cada 10 s, então em 60 s a diferença para a taxa atual fica abaixo de 2%, e a taxa guardada já foi validada dentro da faixa. |
-| `FLIGHT_TIMEOUT_MS` | `1500` | Limite de espera do `/flight` quando **há** preço em cache. O `/flight` normal responde em dezenas de milissegundos (73 ms na BASELINE). Desistir em 1,5 s e usar o cache deixa mais de 3 s para o resto da compra. |
-| `FLIGHT_RESERVE_MS` | `1500` | Quando **não há** preço em cache, o `/flight` pode esperar até restar esse tempo no prazo, cerca de 3,25 s. A reserva cobre `/convert`, `/sell`, a gravação e o bônus, que somam até cerca de 1,1 s no cenário normal (o `/sell` leva de 300 a 900 ms). Com ela, a falha de Tempo de 3 s do cenário `tempo` não derruba as primeiras compras. |
-| `FLIGHT_CACHE_MAX_AGE_SEC` | `300` | O preço de um par (voo, dia) é determinístico no AirlinesHub. A idade máxima existe para cumprir P6 e limita por quanto tempo um preço pode ser reutilizado. |
-| `SELL_TIMEOUT_MS` | `2500` | O `/sell` leva de 300 a 900 ms. 2,5 s é quase três vezes o pior caso normal. Acima disso, a compra é tratada como omissão e responde `200` bem antes do prazo. |
-| `BONUS_TIMEOUT_MS` | `1000` | O Fidelity responde em 2 a 50 ms nas medições. Um segundo dá folga de mais de uma ordem de grandeza e ainda cabe no prazo depois de um `/flight` lento. O limite é sempre o menor entre esse valor e o que resta do prazo. |
-| `BONUS_RETRY_INTERVAL_SEC` | `2` | Intervalo do worker que reenvia os bônus pendentes. Depois que o Fidelity volta, o bônus é entregue em poucos segundos (de 2 a 4 s nos testes). |
-| `CIRCUIT_FAILURE_THRESHOLD` | `3` | Falhas seguidas para abrir o disjuntor de uma operação. Uma falha isolada não bloqueia compras. Com falha persistente, o custo antes de abrir fica em 3 chamadas. Com 5, nenhuma das 5 compras dos cenários se beneficiaria. |
-| `CIRCUIT_OPEN_SEC` | `5` | Tempo aberto antes de liberar uma única chamada de teste. É a escala das janelas de falha (3 a 10 s): no máximo uma chamada a cada 5 s contra a dependência que falha, e volta em até 5 s depois que ela se recupera. |
+| `PURCHASE_TIMEOUT_MS` | `5000` | É o limite de 5 s da P1, contado a partir da chegada do pedido. |
+| `PURCHASE_RESPONSE_MARGIN_MS` | `250` | Parte do prazo que guardamos para montar e enviar a resposta depois de interromper a compra. Com ela, o `504` sai por volta de 4,75 s ([prazo.txt](tests/parte2/prazo.txt)). |
+| `EXCHANGE_RATE_MIN` / `EXCHANGE_RATE_MAX` | `5.0` / `6.0` | É a faixa da P2, a mesma que o Exchange usa (`EXCHANGE_MIN`/`EXCHANGE_MAX`). |
+| `EXCHANGE_CACHE_MAX_AGE_SEC` | `60` | Contamos a idade pelo `asOf` que o Exchange manda. Como a taxa varia no máximo 0,3% a cada 10 s, em 60 s ela fica a menos de 2% da taxa atual, e a taxa guardada já passou pela validação da faixa. |
+| `FLIGHT_TIMEOUT_MS` | `1500` | Quanto esperamos o `/flight` quando já temos o preço em cache. Normalmente ele responde em dezenas de milissegundos (73 ms na BASELINE). Desistindo em 1,5 s e usando o cache, ainda sobram mais de 3 s para o resto da compra. |
+| `FLIGHT_RESERVE_MS` | `1500` | Sem preço em cache, deixamos o `/flight` esperar até sobrar esse tempo no prazo, o que dá uns 3,25 s de espera. A reserva cobre `/convert`, `/sell`, a gravação e o bônus, que no cenário normal somam até cerca de 1,1 s (só o `/sell` leva de 300 a 900 ms). É por causa dela que a falha de 3 s do cenário `tempo` não derruba as primeiras compras. |
+| `FLIGHT_CACHE_MAX_AGE_SEC` | `300` | O AirlinesHub sempre devolve o mesmo preço para o mesmo (voo, dia). Mesmo assim, a P6 pede uma idade máxima, e ela limita por quanto tempo reaproveitamos um preço. |
+| `SELL_TIMEOUT_MS` | `2500` | O `/sell` leva de 300 a 900 ms, e 2,5 s é quase o triplo do pior caso normal. Passou disso, tratamos como omissão e respondemos `200` bem antes do prazo. |
+| `BONUS_TIMEOUT_MS` | `1000` | Nas medições, o Fidelity respondeu entre 2 e 50 ms. Um segundo dá bastante folga e ainda cabe no prazo mesmo depois de um `/flight` lento. Na prática, o limite é o menor valor entre esse e o que sobra do prazo. |
+| `BONUS_RETRY_INTERVAL_SEC` | `2` | De quanto em quanto tempo o worker tenta reenviar os bônus pendentes. Nos testes, depois que o Fidelity voltou, o bônus foi entregue em 2 a 4 s. |
+| `CIRCUIT_FAILURE_THRESHOLD` | `3` | Quantas falhas seguidas abrem o disjuntor de uma operação. Uma falha isolada não bloqueia as compras, e numa falha persistente só gastamos 3 chamadas antes de abrir. Com 5, nenhuma das 5 compras dos cenários se beneficiaria. |
+| `CIRCUIT_OPEN_SEC` | `5` | Tempo que o disjuntor fica aberto antes de deixar passar uma chamada de teste. Escolhemos pela duração das falhas nos cenários (3 a 10 s): a dependência com problema recebe no máximo uma chamada a cada 5 s, e quando ela se recupera o IMDTravel volta a usá-la em até 5 s. |
 
 ## Rastreabilidade
 
-As estratégias seguem o catálogo de *Patterns for Fault Tolerant Software* (Hanmer, 2007). O número é o do padrão no livro.
+Usamos os padrões do livro *Patterns for Fault Tolerant Software* (Hanmer, 2007). O número entre parênteses é o número do padrão no livro.
 
 | Falha tolerada | Estratégia adotada (padrão do catálogo) | Onde está no código | Teste que demonstra |
 |---|---|---|---|
-| **P1** · Prazo total | Um prazo único por compra, num relógio monotônico, e cada chamada recebe só o saldo desse prazo: [Watchdog (18)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). Os limites por chamada (`FLIGHT_TIMEOUT_MS`, `SELL_TIMEOUT_MS`, `BONUS_TIMEOUT_MS`) e a reserva do `/flight` sem cache ficam sempre dentro desse saldo. | `RequestMiddleware`, `call_dependency` e `resolve_flight_price` em [`main.py`](imdtravel/main.py); `SalesStore.record` em [`sales.py`](imdtravel/sales.py) | [`prazo.py`](tests/parte2/prazo.py): 9 casos, inclusive as quatro falhas juntas e o Exchange pausado ([saída](tests/parte2/prazo.txt)) |
-| **P2** · Nenhum valor inválido | A taxa é validada antes de qualquer uso: numérica, finita, dentro de [5,0; 6,0] e com `asOf` ISO-8601 com fuso. É o [Complete Parameter Checking (14)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). A taxa inválida é descartada antes do cálculo e nunca chega ao `/sell`, à resposta nem ao `/sales`: [Error Containment Barrier (13)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). | `validate_exchange_payload` em [`exchange.py`](imdtravel/exchange.py); `resolve_exchange_quote` em [`main.py`](imdtravel/main.py) | [`test_exchange_unit.py`](tests/parte2/test_exchange_unit.py), [`cambio.py`](tests/parte2/cambio.py) ([saída](tests/parte2/cambio.txt)), cenário [`resposta`](tests/parte2/depois/resposta.txt) |
-| **P3** · No máximo um assento por compra | O `POST /sell` é enviado uma única vez e nunca é repetido, nem depois de uma omissão: [Limit Retries (35)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html), com limite zero. Com o disjuntor do `/sell` aberto, nem a primeira tentativa é enviada. | `execute_sell` em [`main.py`](imdtravel/main.py) | [`test_sell_omission_unit.py`](tests/parte2/test_sell_omission_unit.py), [`omissao.py`](tests/parte2/omissao.py) ([saída](tests/parte2/omissao.txt)), [`circuito.py`](tests/parte2/circuito.py), cenário [`omissao`](tests/parte2/depois/omissao.txt) |
-| **P4** · Resposta honesta | `201` só depois da confirmação do AirlinesHub: [Acknowledgement (17)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). Sem a confirmação, a resposta é `200` com `status: "unknown"`. Toda compra concluída com alternativa é marcada com `degraded` e `degradations`: [Marked Data (56)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch07.html). | `execute_sell`, `BuyTicketUncertainResponse` e `_purchase_error_response` em [`main.py`](imdtravel/main.py) | [`test_sell_omission_unit.py`](tests/parte2/test_sell_omission_unit.py), [`omissao.py`](tests/parte2/omissao.py) |
-| **P5** · O Fidelity não é essencial | A venda e o bônus pendente são gravados na mesma transação SQLite: [Checkpoint (37)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html). A compra tenta creditar uma vez. Se falhar, responde `201` com `bonus-pending`, e um worker conclui a entrega depois que o Fidelity volta, inclusive após um reinício: [Deferrable Work (43)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch07.html) e [Roll-Forward (33)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html). Antes de reenviar uma tentativa de resultado incerto, o worker confere o `GET /points` duas vezes, em ciclos diferentes, para creditar exatamente uma vez: [Correcting Audits (2)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch04.html). | `SalesStore.record` e tabela `bonuses` em [`sales.py`](imdtravel/sales.py); `BonusDispatcher` em [`bonus.py`](imdtravel/bonus.py); `finalize_confirmed_sale` e `deliver_bonus_inline` em [`main.py`](imdtravel/main.py) | [`test_bonus_unit.py`](tests/parte2/test_bonus_unit.py), [`bonus.py`](tests/parte2/bonus.py) ([saída](tests/parte2/bonus.txt)), cenário [`crash`](tests/parte2/depois/crash.txt) |
-| **P6** · Compra possível sob Tempo e Resposta | O último preço válido de cada (voo, dia) e a última taxa válida ficam guardados e são usados quando a dependência falha, dentro da idade máxima declarada: [Checkpoint (37)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html). O limite de espera do `/flight` vem do tempo medido da dependência e depende de haver cache: [Realistic Threshold (19)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). | `FlightPriceCache` em [`flight.py`](imdtravel/flight.py); `ExchangeRateCache` em [`exchange.py`](imdtravel/exchange.py); `resolve_flight_price` e `resolve_exchange_quote` em [`main.py`](imdtravel/main.py) | [`test_flight_unit.py`](tests/parte2/test_flight_unit.py), [`test_exchange_unit.py`](tests/parte2/test_exchange_unit.py), [`voo.py`](tests/parte2/voo.py) ([saída](tests/parte2/voo.txt)), [`cambio.py`](tests/parte2/cambio.py), cenário [`tempo`](tests/parte2/depois/tempo.txt) |
-| **P7** · Falha rápida e volta sozinha | Um disjuntor por operação (`/flight`, `/convert`, `/sell`, `/bonus`). Depois de 3 falhas seguidas, ele abre e a compra responde na hora, sem chamar a dependência. Depois de 5 s, libera uma única chamada de teste, que fecha o disjuntor se der certo. A falha fica isolada na operação: [Error Containment Barrier (13)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). As chamadas contra a dependência que falha são cortadas: [Limit Retries (35)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html). O limiar e o intervalo vêm dos tempos medidos: [Realistic Threshold (19)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). | [`circuit.py`](imdtravel/circuit.py); `resolve_flight_price`, `resolve_exchange_quote` e `execute_sell` em [`main.py`](imdtravel/main.py); `BonusDispatcher.deliver` em [`bonus.py`](imdtravel/bonus.py) | [`test_circuit_unit.py`](tests/parte2/test_circuit_unit.py), [`circuito.py`](tests/parte2/circuito.py) ([saída](tests/parte2/circuito.txt)) |
+| **P1** Prazo total de 5 s | Um prazo único por compra, repartido entre as chamadas: [Watchdog (18)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html) | `RequestMiddleware`, `call_dependency` e `resolve_flight_price` em [`main.py`](imdtravel/main.py); `SalesStore.record` em [`sales.py`](imdtravel/sales.py) | [`prazo.py`](tests/parte2/prazo.py) ([saída](tests/parte2/prazo.txt)) |
+| **P2** Nenhum valor inválido | A taxa é conferida antes do uso: [Complete Parameter Checking (14)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). A taxa inválida não passa do cálculo: [Error Containment Barrier (13)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html) | `validate_exchange_payload` em [`exchange.py`](imdtravel/exchange.py); `resolve_exchange_quote` em [`main.py`](imdtravel/main.py) | [`test_exchange_unit.py`](tests/parte2/test_exchange_unit.py), [`cambio.py`](tests/parte2/cambio.py) ([saída](tests/parte2/cambio.txt)), cenário [`resposta`](tests/parte2/depois/resposta.txt) |
+| **P3** No máximo um assento por compra | O `/sell` é enviado no máximo uma vez: [Limit Retries (35)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html), com limite zero | `execute_sell` em [`main.py`](imdtravel/main.py) | [`test_sell_omission_unit.py`](tests/parte2/test_sell_omission_unit.py), [`omissao.py`](tests/parte2/omissao.py) ([saída](tests/parte2/omissao.txt)), [`circuito.py`](tests/parte2/circuito.py), cenário [`omissao`](tests/parte2/depois/omissao.txt) |
+| **P4** Resposta honesta | `201` só com a confirmação da venda: [Acknowledgement (17)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html). Compras que usaram alternativa vêm marcadas: [Marked Data (56)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch07.html) | `execute_sell`, `BuyTicketUncertainResponse` e `_purchase_error_response` em [`main.py`](imdtravel/main.py) | [`test_sell_omission_unit.py`](tests/parte2/test_sell_omission_unit.py), [`omissao.py`](tests/parte2/omissao.py) |
+| **P5** O Fidelity não é essencial | Venda e bônus pendente na mesma transação: [Checkpoint (37)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html). O worker entrega o bônus quando o Fidelity volta: [Deferrable Work (43)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch07.html) e [Roll-Forward (33)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html). Antes de reenviar, ele confere o `/points`: [Correcting Audits (2)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch04.html) | `SalesStore.record` e tabela `bonuses` em [`sales.py`](imdtravel/sales.py); `BonusDispatcher` em [`bonus.py`](imdtravel/bonus.py); `finalize_confirmed_sale` e `deliver_bonus_inline` em [`main.py`](imdtravel/main.py) | [`test_bonus_unit.py`](tests/parte2/test_bonus_unit.py), [`bonus.py`](tests/parte2/bonus.py) ([saída](tests/parte2/bonus.txt)), cenário [`crash`](tests/parte2/depois/crash.txt) |
+| **P6** Compra possível sob Tempo e Resposta | Último preço e última taxa válidos guardados em cache: [Checkpoint (37)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html). Espera do `/flight` definida pelo tempo medido: [Realistic Threshold (19)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html) | `FlightPriceCache` em [`flight.py`](imdtravel/flight.py); `ExchangeRateCache` em [`exchange.py`](imdtravel/exchange.py); `resolve_flight_price` e `resolve_exchange_quote` em [`main.py`](imdtravel/main.py) | [`test_flight_unit.py`](tests/parte2/test_flight_unit.py), [`test_exchange_unit.py`](tests/parte2/test_exchange_unit.py), [`voo.py`](tests/parte2/voo.py) ([saída](tests/parte2/voo.txt)), [`cambio.py`](tests/parte2/cambio.py), cenário [`tempo`](tests/parte2/depois/tempo.txt) |
+| **P7** Falha rápida e volta sozinha | Um disjuntor por operação: [Error Containment Barrier (13)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html), [Limit Retries (35)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch06.html) e [Realistic Threshold (19)](https://www.oreilly.com/library/view/patterns-for-fault/9780470319796/ch05.html) | [`circuit.py`](imdtravel/circuit.py); `resolve_flight_price`, `resolve_exchange_quote` e `execute_sell` em [`main.py`](imdtravel/main.py); `BonusDispatcher.deliver` em [`bonus.py`](imdtravel/bonus.py) | [`test_circuit_unit.py`](tests/parte2/test_circuit_unit.py), [`circuito.py`](tests/parte2/circuito.py) ([saída](tests/parte2/circuito.txt)) |
+
+### Como cada estratégia funciona
+
+**P1.** Marcamos o início da compra num relógio monotônico, assim que o pedido chega. Cada chamada às dependências recebe só o que sobra desse prazo, e os limites de cada chamada (`FLIGHT_TIMEOUT_MS`, `SELL_TIMEOUT_MS`, `BONUS_TIMEOUT_MS` e a reserva do `/flight` sem cache) nunca passam desse saldo. O `prazo.py` testa 9 casos, inclusive com as quatro falhas ligadas ao mesmo tempo e com o Exchange pausado.
+
+**P2.** A taxa do Exchange só é usada depois de conferida: ela tem que ser numérica, finita, estar entre 5,0 e 6,0 e vir com `asOf` em ISO-8601 com fuso. Se for inválida, é descartada antes do cálculo, então nunca chega ao `/sell`, à resposta nem ao `/sales`.
+
+**P3.** O `POST /sell` é enviado uma vez só e nunca é repetido, nem depois de uma omissão, porque nesse caso não dá para saber se o assento foi vendido. Com o disjuntor do `/sell` aberto, nem essa primeira tentativa é enviada.
+
+**P4.** Só respondemos `201` depois que o AirlinesHub confirma a venda. Se a confirmação não chega, a resposta é `200` com `status: "unknown"`. Toda compra que precisou de alguma alternativa vem marcada em `degraded` e `degradations`.
+
+**P5.** A venda e o bônus pendente são gravados juntos, na mesma transação do SQLite. A compra tenta creditar o bônus uma vez. Se não conseguir, responde `201` com `bonus-pending`, e um worker termina a entrega quando o Fidelity volta, mesmo que o IMDTravel tenha reiniciado nesse meio-tempo. Quando uma tentativa fica sem resposta, não dá para saber se o crédito entrou. Por isso, antes de reenviar, o worker consulta o `GET /points` duas vezes, em ciclos diferentes, e cada bônus é creditado exatamente uma vez.
+
+**P6.** Guardamos o último preço válido de cada (voo, dia) e a última taxa válida, e usamos esses valores quando a dependência falha, desde que estejam dentro da idade máxima. O tempo de espera pelo `/flight` saiu do tempo que medimos para ele e muda conforme já exista ou não preço em cache.
+
+**P7.** Cada operação (`/flight`, `/convert`, `/sell` e `/bonus`) tem o seu disjuntor. Depois de 3 falhas seguidas ele abre, e a compra responde na hora, sem chamar a dependência. Passados 5 s, ele deixa passar uma única chamada de teste e fecha de novo se ela der certo. Assim a falha de uma operação não atrapalha as outras, e a dependência com problema para de receber chamadas.
 
 ## Como rodar os testes da Parte 2
 
-É preciso ter o Docker Desktop aberto e Python 3 no computador. Os scripts usam só a biblioteca padrão. Cada script de integração sobe um projeto Compose próprio, com volume próprio, e o remove no fim, então não interfere no ambiente que estiver no ar.
+Precisa do Docker Desktop aberto e de Python 3 na máquina. Os scripts só usam a biblioteca padrão. Cada teste de integração sobe o seu próprio projeto Compose, com volume próprio, e apaga tudo no final, então não atrapalha o sistema que estiver rodando.
 
-**Testes unitários**, dentro da imagem do IMDTravel ([saída](tests/parte2/unitarios.txt)):
+Os testes unitários rodam dentro da imagem do IMDTravel ([saída](tests/parte2/unitarios.txt)):
 
 ```bash
 docker compose build imdtravel
@@ -180,26 +183,26 @@ docker compose run --rm --no-deps -v "$(pwd)/tests:/app/tests:ro" imdtravel \
     python -m unittest discover -v -s tests/parte2 -p "test_*.py"
 ```
 
-No Git Bash do Windows, use `MSYS_NO_PATHCONV=1 docker compose run ...` e `$(pwd -W)` no lugar de `$(pwd)`.
+No Git Bash do Windows, coloque `MSYS_NO_PATHCONV=1` antes do `docker compose run` e troque `$(pwd)` por `$(pwd -W)`.
 
-**Testes de integração**, com as imagens `:parte2` do professor:
+Os testes de integração usam as imagens `:parte2` e ligam as falhas pelas variáveis `FAULT_*`. No Git Bash, rodamos com `PYTHONIOENCODING=utf-8` na frente do comando para a saída com acentos funcionar no terminal.
 
 | Comando | Propriedades | O que verifica | Saída |
 |---|---|---|---|
-| `python tests/parte2/prazo.py` | P1 | Uma compra por tipo de falha, duas combinações, o Exchange pausado e as quatro falhas juntas: todas respondem em até 5 s. | [prazo.txt](tests/parte2/prazo.txt) |
-| `python tests/parte2/cambio.py` | P2, P6 | Taxa inválida nunca é usada; usa a taxa em cache dentro da idade máxima; recusa sem cache ou com cache vencido. | [cambio.txt](tests/parte2/cambio.txt) |
-| `python tests/parte2/voo.py` | P1, P6 | `/flight` lento com cache usa o cache; cache vale só para o mesmo (voo, dia); cache vencido é recusado; sem cache, a compra espera o `/flight` dentro do prazo. | [voo.txt](tests/parte2/voo.txt) |
-| `python tests/parte2/omissao.py` | P3, P4 | Compra normal com `degraded: false`; compras com câmbio ou voo em cache marcadas em `degradations`; `409` para voo esgotado; omissão no `/sell`: `200` com `status: "unknown"`, no máximo um assento por compra, nenhuma venda nem bônus. | [omissao.txt](tests/parte2/omissao.txt) |
-| `python tests/parte2/bonus.py` | P5 | Fidelity fora: `201` com `bonus-pending`, pendência mantida após reiniciar o IMDTravel e um crédito por compra depois da volta. Fidelity pausado: tentativa incerta reconciliada com um crédito. | [bonus.txt](tests/parte2/bonus.txt) |
-| `python tests/parte2/circuito.py` | P7 | Omissão, taxa inválida e Fidelity fora de forma persistente: respostas rápidas depois de 3 falhas, menos chamadas à dependência e volta sem reiniciar. | [circuito.txt](tests/parte2/circuito.txt) |
+| `python tests/parte2/prazo.py` | P1 | Uma compra para cada tipo de falha, duas combinações, o Exchange pausado e as quatro falhas juntas. Todas respondem em até 5 s. | [prazo.txt](tests/parte2/prazo.txt) |
+| `python tests/parte2/cambio.py` | P2, P6 | A taxa inválida nunca é usada. Com cache dentro da idade máxima, a compra usa a taxa guardada; sem cache ou com cache vencido, é recusada. | [cambio.txt](tests/parte2/cambio.txt) |
+| `python tests/parte2/voo.py` | P1, P6 | Com `/flight` lento e preço em cache, a compra usa o cache. O cache só vale para o mesmo (voo, dia), e cache vencido é recusado. Sem cache, a compra espera o `/flight` dentro do prazo. | [voo.txt](tests/parte2/voo.txt) |
+| `python tests/parte2/omissao.py` | P3, P4 | Compra normal com `degraded: false`, compras com câmbio ou voo do cache marcadas em `degradations` e `409` para voo esgotado. Na omissão do `/sell`, a resposta é `200` com `status: "unknown"`, no máximo um assento por compra e nenhuma venda ou bônus gravado. | [omissao.txt](tests/parte2/omissao.txt) |
+| `python tests/parte2/bonus.py` | P5 | Com o Fidelity fora, a compra dá `201` com `bonus-pending`, o bônus continua pendente depois de reiniciar o IMDTravel e é creditado uma vez quando o Fidelity volta. Com o Fidelity pausado, a tentativa sem resposta é conferida e creditada uma vez. | [bonus.txt](tests/parte2/bonus.txt) |
+| `python tests/parte2/circuito.py` | P7 | Omissão, taxa inválida e Fidelity fora por bastante tempo. Depois de 3 falhas as respostas ficam rápidas, a dependência recebe menos chamadas e tudo volta ao normal sem reiniciar. | [circuito.txt](tests/parte2/circuito.txt) |
 
-**Regressão da Parte 1**, com o sistema no ar: `bash ./testes.sh --com-falhas` ([saída](tests/parte2/regressao-parte1.txt)). As duas verificações da seção 7 falham de propósito. Elas esperam o comportamento da BASELINE, `500` sem venda gravada, e a versão final responde `201` e grava a venda (P5).
+Também rodamos de novo o teste da Parte 1, com o sistema no ar: `bash ./testes.sh --com-falhas` ([saída](tests/parte2/regressao-parte1.txt)). As duas verificações da seção 7 falham, e isso já era esperado. Elas conferem o comportamento da BASELINE quando o Fidelity está fora (`500` sem venda gravada), e agora a compra responde `201` e grava a venda, por causa da P5.
 
-**Cenários do professor**, com os mesmos parâmetros da BASELINE: os comandos e a comparação estão em [tests/parte2/depois/README.md](tests/parte2/depois/README.md).
+Os cinco cenários do `cenario.sh`, com os mesmos parâmetros usados na BASELINE, estão em [tests/parte2/depois/README.md](tests/parte2/depois/README.md), junto com os comandos para repetir.
 
 ## Catálogo
 
-Usamos o catálogo padrão: 3 voos × 7 dias, de `2026-12-01` a `2026-12-07`, com 20 assentos em cada par (voo, dia).
+Usamos o catálogo padrão: 3 voos e 7 dias, de `2026-12-01` a `2026-12-07`, com 20 assentos em cada par (voo, dia).
 
 | Voo | Preço em 2026-12-01 | Acréscimo por dia | Preço em 2026-12-07 |
 |---|---|---|---|
@@ -221,9 +224,9 @@ O câmbio começa em R$ 5,50 e muda até 0,3% a cada 10 s, sempre entre 5,00 e 6
 | `EXCHANGE_TICK_S` / `EXCHANGE_MAX_STEP_PCT` | `10` / `0.3` |
 | `EXCHANGE_MIN` / `EXCHANGE_MAX` | `5.00` / `6.00` |
 
-## Testes realizados
+## Testes da Parte 1
 
-Usamos o `testes.sh` do professor, que precisa de `bash`, `curl` e `jq`. No Windows, rodamos no Git Bash e instalamos o `jq` com `winget install --id jqlang.jq --exact`.
+Na Parte 1 usamos o `testes.sh`, que precisa de `bash`, `curl` e `jq`. No Windows rodamos pelo Git Bash e instalamos o `jq` com `winget install --id jqlang.jq --exact`.
 
 | Comando | O que faz |
 |---|---|
@@ -233,11 +236,10 @@ Usamos o `testes.sh` do professor, que precisa de `bash`, `curl` e `jq`. No Wind
 
 | Teste | Resultado | Evidência |
 |---|---|---|
-| Referência do professor | 43 verificações aprovadas. Com o Fidelity parado, a compra deu `500` em 44 s. | [referencia-windows.txt](tests/referencia-windows.txt) |
 | `testes.sh` na nossa versão | 40 verificações aprovadas. As 25 compras simultâneas deram 20 × `201` e 5 × `409`. | [imdtravel-python-funcional.txt](tests/imdtravel-python-funcional.txt) |
-| Persistência e rastreabilidade | `/sales` continuou igual depois de reiniciar, recriar e derrubar os containers. A compra foi seguida nos logs pelo `X-Correlation-Id`. | [persistencia.txt](tests/persistencia.txt), [rastreabilidade.txt](tests/rastreabilidade.txt) |
-| Fidelity fora do ar | 43 verificações aprovadas. A compra deu `500` em cerca de 5 s, o assento foi vendido e a venda não foi gravada. No fim, o AirlinesHub tinha 24 assentos vendidos e `/sales`, 22 vendas. | [imdtravel-python-com-falhas.txt](tests/imdtravel-python-com-falhas.txt), [fidelity-indisponivel.txt](tests/fidelity-indisponivel.txt) |
+| Persistência e rastreabilidade | O `/sales` continuou igual depois de reiniciar, recriar e derrubar os containers. Conseguimos seguir a compra nos logs pelo `X-Correlation-Id`. | [persistencia.txt](tests/persistencia.txt), [rastreabilidade.txt](tests/rastreabilidade.txt) |
+| Fidelity fora do ar | 43 verificações aprovadas. A compra deu `500` em cerca de 5 s, o assento foi vendido e a venda não foi gravada. No fim, o AirlinesHub tinha 24 assentos vendidos e o `/sales`, 22 vendas. | [imdtravel-python-com-falhas.txt](tests/imdtravel-python-com-falhas.txt), [fidelity-indisponivel.txt](tests/fidelity-indisponivel.txt) |
 | IMDTravel morre depois do `/sell` | O cliente ficou sem resposta, o assento foi vendido e a venda não foi gravada. | [falha-imdtravel-apos-sell.txt](tests/falha-imdtravel-apos-sell.txt) |
-| `/sell` responde `500` depois de vender | Analisado pelo código. A medição fica para a Parte 2, com a injeção de falhas do professor. | [tests/README.md](tests/README.md#o-sell-responde-500-depois-de-vender) |
+| `/sell` responde `500` depois de vender | Na Parte 1 só deu para analisar pelo código. Medimos esse caso na Parte 2, no cenário `omissao`. | [tests/README.md](tests/README.md#o-sell-responde-500-depois-de-vender) |
 
-O passo a passo e os números de cada teste estão no [relatório de testes](tests/README.md).
+O passo a passo e os números de cada teste da Parte 1 estão no [relatório de testes](tests/README.md).

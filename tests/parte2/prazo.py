@@ -1,5 +1,3 @@
-"""Testa o prazo total da compra com as imagens da Parte 2 do professor."""
-
 import json
 import os
 import subprocess
