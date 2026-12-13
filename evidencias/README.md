@@ -74,9 +74,27 @@ O [relatório técnico da Parte 3 em PDF](relatorio-parte3.pdf) apresenta o expe
 
 Em 13/12/2026, repetimos a sequência de 120 pedidos em cada versão, com concorrência 4 e o mesmo [perfil de falhas](falhas-juntas.json) da execução de 07/12/2026. Os arquivos abaixo correspondem aos resultados exibidos no vídeo.
 
+| Versão | Pedidos e respostas | Estoque, vendas e pontos | Ocorrências de falha |
+|---|---|---|---|
+| BASELINE | [Compras](demonstracao/baseline/compras.jsonl) | [Estado final](demonstracao/baseline/compras.estado.json) | [Resumo](demonstracao/baseline/compras.falhas.json) |
+| FAULT-TOLERANT | [Compras](demonstracao/fault-tolerant/compras.jsonl) | [Estado final](demonstracao/fault-tolerant/compras.estado.json) | [Resumo](demonstracao/fault-tolerant/compras.falhas.json) |
+
 | Versão | Dados da execução | Vendas confirmadas | p95 | Respostas acima de 5 s | Assentos sem registro de venda |
 |---|---|---:|---:|---:|---:|
 | BASELINE | [Métricas](demonstracao/baseline/compras.metricas.json) · [Logs](demonstracao/baseline/compras.logs.txt) | 13 | 6,030 s | 38 | 105 |
 | FAULT-TOLERANT | [Métricas](demonstracao/fault-tolerant/compras.metricas.json) · [Logs](demonstracao/fault-tolerant/compras.logs.txt) | 4 | 2,512 s | 0 | 6 |
 
 Na FAULT-TOLERANT, as 110 respostas HTTP 500 correspondem a recusas do disjuntor de venda. O evento `circuit.rejected` aparece no log com a operação `airlineshub.sell`, por exemplo no pedido `parte3-be45d1be8410-0011`. Essas recusas reduziram a espera e limitaram o número de pedidos que chegaram à venda. Dos dez assentos consumidos, quatro tiveram venda confirmada e seis ficaram com resultado incerto após a omissão da confirmação.
+
+### Pedidos mostrados na demonstração
+
+O campo `cid` identifica a compra nas respostas e nos logs. Em `/sales`, o mesmo valor aparece em `correlationId`. Os números abaixo são os últimos quatro dígitos desse identificador em cada versão.
+
+| Versão | Pedido | Evidência |
+|---|---|---|
+| BASELINE | [0019](demonstracao/baseline/compras.jsonl#L20) | O Exchange [enviou taxa zero](demonstracao/baseline/compras.logs.txt#L230). A compra retornou 201 e o sistema [registrou US$ 424,00 por R$ 0,00](demonstracao/baseline/compras.estado.json#L35-L44). |
+| FAULT-TOLERANT | [0002](demonstracao/fault-tolerant/compras.jsonl#L3) | A aplicação [rejeitou a taxa zero e recuperou a cotação de 5,5121](demonstracao/fault-tolerant/compras.logs.txt#L147-L148). |
+| FAULT-TOLERANT | [0004](demonstracao/fault-tolerant/compras.jsonl#L6) | A [espera pela confirmação expirou](demonstracao/fault-tolerant/compras.logs.txt#L312) e o cliente recebeu 200 com estado `unknown`. |
+| FAULT-TOLERANT | [0022](demonstracao/fault-tolerant/compras.jsonl#L85) | A consulta de voo atrasou e o sistema [recuperou o preço do cache](demonstracao/fault-tolerant/compras.logs.txt#L490). |
+| FAULT-TOLERANT | [0011](demonstracao/fault-tolerant/compras.jsonl#L11) | O [disjuntor recusou a venda](demonstracao/fault-tolerant/compras.logs.txt#L360) e a compra terminou com 500. |
+| FAULT-TOLERANT | [0003](demonstracao/fault-tolerant/compras.jsonl#L2) | O cliente recebeu 201 com [bônus pendente](demonstracao/fault-tolerant/compras.logs.txt#L79-L80). O processo de entrega [creditou 510 pontos](demonstracao/fault-tolerant/compras.logs.txt#L1286). |
