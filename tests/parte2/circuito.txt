@@ -1,68 +1,83 @@
 $ python tests/parte2/circuito.py
 
 == Omissão persistente no POST /sell (p=1, 5 s) ==
-  compra 1: HTTP 200 em 2.588 s  unknown
-  compra 2: HTTP 200 em 1.882 s  unknown
-  compra 3: HTTP 200 em 2.516 s  unknown
-  compra 4: HTTP 500 em 0.013 s  sell-unavailable  [disjuntor recusou]
-  compra 5: HTTP 500 em 0.011 s  sell-unavailable  [disjuntor recusou]
-  compra 6: HTTP 500 em 0.013 s  sell-unavailable  [disjuntor recusou]
-  maior duração antes de abrir: 2.588 s; depois de abrir: 0.013 s
+  janela de abertura do disjuntor neste teste: 15 s
+  compra 1: HTTP 200 em 2.565 s  unknown
+  compra 2: HTTP 200 em 2.503 s  unknown
+  compra 3: HTTP 200 em 2.517 s  unknown
+  compra 4: HTTP 500 em 0.038 s  sell-unavailable  [disjuntor recusou]
+  compra 5: HTTP 500 em 0.014 s  sell-unavailable  [disjuntor recusou]
+  compra 6: HTTP 500 em 0.031 s  sell-unavailable  [disjuntor recusou]
+  maior duração antes de abrir: 2.565 s; depois de abrir: 0.038 s
   POST /sell enviados pelo IMDTravel: 3; recebidos pelo AirlinesHub: 3; assentos consumidos: 3 (estoque 20 -> 17)
+  compra após a volta: HTTP 201 em 0.785 s  degraded=False  degradations=[]
   airlineshub recriado sem falha, IMDTravel não foi reiniciado
-  compra após a volta: HTTP 201 em 0.872 s  degraded=False  degradations=[]
-  uptimeS do IMDTravel: 4 -> 35 (31 s de teste)
   transições do disjuntor airlineshub.sell:
-    21:00:03.062  circuit.opened  cid=circuito-sell-3-97876b  previous=closed  failures=3  reason=sell-timeout  openSec=5.0
-    21:00:23.721  circuit.half_open  cid=circuito-sell-volta-c5f70e  
-    21:00:24.338  circuit.closed  cid=circuito-sell-volta-c5f70e  previous=half_open
+    06:47:54.899  circuit.opened  cid=circuito-sell-3-a0ee42  previous=closed  failures=3  reason=sell-timeout  openSec=15.0
+    06:48:11.822  circuit.half_open  cid=circuito-sell-volta-f6727a
+    06:48:12.483  circuit.closed  cid=circuito-sell-volta-f6727a  previous=half_open
   OK: 3 omissões, depois respostas rápidas sem consumir assento e volta sozinho
 
 == Resposta errada persistente no GET /convert (p=1), sem taxa em cache ==
-  compra 1: HTTP 500 em 0.185 s  exchange-rate-unavailable
-  compra 2: HTTP 500 em 0.018 s  exchange-rate-unavailable
-  compra 3: HTTP 500 em 0.017 s  exchange-rate-unavailable
-  compra 4: HTTP 500 em 0.009 s  exchange-rate-unavailable  [disjuntor recusou]
-  compra 5: HTTP 500 em 0.014 s  exchange-rate-unavailable  [disjuntor recusou]
-  compra 6: HTTP 500 em 0.012 s  exchange-rate-unavailable  [disjuntor recusou]
-  maior duração antes de abrir: 0.185 s; depois de abrir: 0.014 s
+  janela de abertura do disjuntor neste teste: 15 s
+  compra 1: HTTP 500 em 0.102 s  exchange-rate-unavailable
+  compra 2: HTTP 500 em 0.062 s  exchange-rate-unavailable
+  compra 3: HTTP 500 em 0.064 s  exchange-rate-unavailable
+  compra 4: HTTP 500 em 0.058 s  exchange-rate-unavailable  [disjuntor recusou]
+  compra 5: HTTP 500 em 0.016 s  exchange-rate-unavailable  [disjuntor recusou]
+  compra 6: HTTP 500 em 0.044 s  exchange-rate-unavailable  [disjuntor recusou]
+  maior duração antes de abrir: 0.102 s; depois de abrir: 0.058 s
   GET /convert recebidos pelo Exchange: 3 para 6 compras
+  compra após a volta: HTTP 201 em 0.804 s  degraded=False  degradations=[]
   exchange recriado sem falha, IMDTravel não foi reiniciado
-  compra após a volta: HTTP 201 em 0.658 s  degraded=False  degradations=[]
-  uptimeS do IMDTravel: 5 -> 27 (23 s de teste)
   transições do disjuntor exchange.convert:
-    21:00:51.752  circuit.opened  cid=circuito-cambio-3-c0f6f6  previous=closed  failures=3  reason=rate-out-of-range  openSec=5.0
-    21:01:11.614  circuit.half_open  cid=circuito-cambio-volta-f99faa  
-    21:01:11.729  circuit.closed  cid=circuito-cambio-volta-f99faa  previous=half_open
+    06:48:54.337  circuit.opened  cid=circuito-cambio-3-8f0d50  previous=closed  failures=3  reason=rate-out-of-range  openSec=15.0
+    06:49:14.896  circuit.half_open  cid=circuito-cambio-volta-8bfaaf
+    06:49:14.922  circuit.closed  cid=circuito-cambio-volta-8bfaaf  previous=half_open
   OK: o Exchange deixou de ser chamado e a compra voltou sozinha
 
 == Crash persistente no Fidelity (p=1, 60 s) ==
-  compra 1: HTTP 201 em 0.570 s  bonus-pending
-  compra 2: HTTP 201 em 0.794 s  bonus-pending
-  compra 3: HTTP 201 em 0.640 s  bonus-pending  [disjuntor recusou]
-  compra 4: HTTP 201 em 0.991 s  bonus-pending  [disjuntor recusou]
-  compra 5: HTTP 201 em 0.793 s  bonus-pending  [disjuntor recusou]
-  compra 6: HTTP 201 em 0.426 s  bonus-pending  [disjuntor recusou]
+  janela de abertura do disjuntor neste teste: 5 s
+  compra 1: HTTP 201 em 0.921 s  bonus-pending
+  compra 2: HTTP 201 em 0.843 s  bonus-pending
+  compra 3: HTTP 201 em 0.509 s  bonus-pending  [disjuntor recusou]
+  compra 4: HTTP 201 em 0.905 s  bonus-pending  [disjuntor recusou]
+  compra 5: HTTP 201 em 0.596 s  bonus-pending  [disjuntor recusou]
+  compra 6: HTTP 201 em 0.603 s  bonus-pending  [disjuntor recusou]
   tentativas da compra ao Fidelity: 2; puladas pelo disjuntor: 4
   chamadas do worker ao Fidelity em 20 s com 6 bônus pendentes: 3 (sem disjuntor seriam cerca de 10)
+  compra após a volta: HTTP 201 em 0.894 s  degraded=False  degradations=[]
   fidelity recriado sem falha, IMDTravel não foi reiniciado
-  compra após a volta: HTTP 201 em 0.392 s  degraded=False  degradations=[]
-  uptimeS do IMDTravel: 4 -> 46 (42 s de teste)
   transições do disjuntor fidelity.bonus:
-    21:01:35.081  circuit.opened  cid=circuito-bonus-2-f7bcd8  previous=closed  failures=3  reason=bonus-not-delivered  openSec=5.0
-    21:01:40.153  circuit.half_open  cid=circuito-bonus-1-7c8173  
-    21:01:40.156  circuit.opened  cid=circuito-bonus-1-7c8173  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
-    21:01:46.159  circuit.half_open  cid=circuito-bonus-1-7c8173  
-    21:01:46.163  circuit.opened  cid=circuito-bonus-1-7c8173  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
-    21:01:52.169  circuit.half_open  cid=circuito-bonus-1-7c8173  
-    21:01:52.172  circuit.opened  cid=circuito-bonus-1-7c8173  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
-    21:01:58.177  circuit.half_open  cid=circuito-bonus-1-7c8173  
-    21:01:58.181  circuit.opened  cid=circuito-bonus-1-7c8173  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
-    21:02:04.187  circuit.half_open  cid=circuito-bonus-1-7c8173  
-    21:02:04.190  circuit.opened  cid=circuito-bonus-1-7c8173  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
-    21:02:10.195  circuit.half_open  cid=circuito-bonus-1-7c8173  
-    21:02:10.252  circuit.closed  cid=circuito-bonus-1-7c8173  previous=half_open
+    06:50:00.549  circuit.opened  cid=circuito-bonus-2-c918d2  previous=closed  failures=3  reason=bonus-not-delivered  openSec=5.0
+    06:50:06.297  circuit.half_open  cid=circuito-bonus-1-851b8d
+    06:50:06.300  circuit.opened  cid=circuito-bonus-1-851b8d  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
+    06:50:12.304  circuit.half_open  cid=circuito-bonus-1-851b8d
+    06:50:12.307  circuit.opened  cid=circuito-bonus-1-851b8d  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
+    06:50:18.311  circuit.half_open  cid=circuito-bonus-1-851b8d
+    06:50:18.312  circuit.opened  cid=circuito-bonus-1-851b8d  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
+    06:50:24.318  circuit.half_open  cid=circuito-bonus-1-851b8d
+    06:50:24.319  circuit.opened  cid=circuito-bonus-1-851b8d  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
+    06:50:30.325  circuit.half_open  cid=circuito-bonus-1-851b8d
+    06:50:30.327  circuit.opened  cid=circuito-bonus-1-851b8d  previous=half_open  failures=3  reason=ConnectError  openSec=5.0
+    06:50:36.334  circuit.half_open  cid=circuito-bonus-1-851b8d
+    06:50:36.438  circuit.closed  cid=circuito-bonus-1-851b8d  previous=half_open
   créditos por compra em /points: [1, 1, 1, 1, 1, 1]
   OK: a carga sobre o Fidelity caiu e os 6 bônus entraram uma vez, sem reiniciar o IMDTravel
 
+P7 confirmada: falha rápida durante a falha persistente e volta sozinha.
+
+$ python tests/parte2/circuito.py (segunda execução, resumo)
+== Omissão persistente no POST /sell (p=1, 5 s) ==
+  maior duração antes de abrir: 2.561 s; depois de abrir: 0.068 s
+  compra após a volta: HTTP 201 em 0.500 s  degraded=False  degradations=[]
+  OK: 3 omissões, depois respostas rápidas sem consumir assento e volta sozinho
+== Resposta errada persistente no GET /convert (p=1), sem taxa em cache ==
+  maior duração antes de abrir: 0.082 s; depois de abrir: 0.027 s
+  compra após a volta: HTTP 201 em 0.591 s  degraded=False  degradations=[]
+  OK: o Exchange deixou de ser chamado e a compra voltou sozinha
+== Crash persistente no Fidelity (p=1, 60 s) ==
+  compra após a volta: HTTP 201 em 0.928 s  degraded=False  degradations=[]
+  créditos por compra em /points: [1, 1, 1, 1, 1, 1]
+  OK: a carga sobre o Fidelity caiu e os 6 bônus entraram uma vez, sem reiniciar o IMDTravel
 P7 confirmada: falha rápida durante a falha persistente e volta sozinha.

@@ -1,0 +1,702 @@
+{
+  "inicio_coleta_utc": "2026-12-07T21:46:13.784875+00:00",
+  "fim_coleta_utc": "2026-12-07T21:46:19.923192+00:00",
+  "vendas": [
+    {
+      "correlationId": "parte3-45d633090fd3-0014",
+      "transactionId": "3fdd6ca9-49ba-4ba9-85ed-ff71887137b1",
+      "flight": "IMD200",
+      "day": "2026-12-05",
+      "user": "parte3-0014",
+      "valueUSD": 469.5,
+      "valueBRL": 2582.86,
+      "ts": "2026-12-07T21:44:04.391793Z"
+    },
+    {
+      "correlationId": "parte3-45d633090fd3-0051",
+      "transactionId": "60b03a9f-8d42-4839-b930-44886340134d",
+      "flight": "IMD300",
+      "day": "2026-12-03",
+      "user": "parte3-0051",
+      "valueUSD": 535.0,
+      "valueBRL": 2928.8,
+      "ts": "2026-12-07T21:44:45.857440Z"
+    },
+    {
+      "correlationId": "parte3-45d633090fd3-0078",
+      "transactionId": "ea2368ce-a344-428a-ae7d-0bc3c2ffbe94",
+      "flight": "IMD300",
+      "day": "2026-12-05",
+      "user": "parte3-0078",
+      "valueUSD": 559.5,
+      "valueBRL": 3056.72,
+      "ts": "2026-12-07T21:45:08.671949Z"
+    },
+    {
+      "correlationId": "parte3-45d633090fd3-0087",
+      "transactionId": "321fdab3-51b1-45b4-b8ba-3e7aa011dc7c",
+      "flight": "IMD300",
+      "day": "2026-12-01",
+      "user": "parte3-0087",
+      "valueUSD": 510.5,
+      "valueBRL": 2782.07,
+      "ts": "2026-12-07T21:45:14.936797Z"
+    },
+    {
+      "correlationId": "parte3-45d633090fd3-0103",
+      "transactionId": "17a24627-c82d-46c1-97cb-bc94adc92a37",
+      "flight": "IMD100",
+      "day": "2026-12-07",
+      "user": "parte3-0103",
+      "valueUSD": 424.0,
+      "valueBRL": 2307.75,
+      "ts": "2026-12-07T21:45:27.522436Z"
+    }
+  ],
+  "pontos_por_usuario": [
+    {
+      "user": "parte3-0001",
+      "entries": []
+    },
+    {
+      "user": "parte3-0002",
+      "entries": []
+    },
+    {
+      "user": "parte3-0003",
+      "entries": [
+        {
+          "bonus": 510,
+          "cid": "parte3-45d633090fd3-0003",
+          "ts": "2026-12-07T21:43:52.569870965Z"
+        }
+      ]
+    },
+    {
+      "user": "parte3-0004",
+      "entries": []
+    },
+    {
+      "user": "parte3-0005",
+      "entries": []
+    },
+    {
+      "user": "parte3-0006",
+      "entries": []
+    },
+    {
+      "user": "parte3-0007",
+      "entries": []
+    },
+    {
+      "user": "parte3-0008",
+      "entries": []
+    },
+    {
+      "user": "parte3-0009",
+      "entries": []
+    },
+    {
+      "user": "parte3-0010",
+      "entries": []
+    },
+    {
+      "user": "parte3-0011",
+      "entries": []
+    },
+    {
+      "user": "parte3-0012",
+      "entries": []
+    },
+    {
+      "user": "parte3-0013",
+      "entries": []
+    },
+    {
+      "user": "parte3-0014",
+      "entries": [
+        {
+          "bonus": 469,
+          "cid": "parte3-45d633090fd3-0014",
+          "ts": "2026-12-07T21:44:04.390403264Z"
+        }
+      ]
+    },
+    {
+      "user": "parte3-0015",
+      "entries": []
+    },
+    {
+      "user": "parte3-0016",
+      "entries": []
+    },
+    {
+      "user": "parte3-0017",
+      "entries": []
+    },
+    {
+      "user": "parte3-0018",
+      "entries": []
+    },
+    {
+      "user": "parte3-0019",
+      "entries": []
+    },
+    {
+      "user": "parte3-0020",
+      "entries": []
+    },
+    {
+      "user": "parte3-0021",
+      "entries": []
+    },
+    {
+      "user": "parte3-0022",
+      "entries": []
+    },
+    {
+      "user": "parte3-0023",
+      "entries": []
+    },
+    {
+      "user": "parte3-0024",
+      "entries": []
+    },
+    {
+      "user": "parte3-0025",
+      "entries": []
+    },
+    {
+      "user": "parte3-0026",
+      "entries": []
+    },
+    {
+      "user": "parte3-0027",
+      "entries": []
+    },
+    {
+      "user": "parte3-0028",
+      "entries": []
+    },
+    {
+      "user": "parte3-0029",
+      "entries": []
+    },
+    {
+      "user": "parte3-0030",
+      "entries": []
+    },
+    {
+      "user": "parte3-0031",
+      "entries": []
+    },
+    {
+      "user": "parte3-0032",
+      "entries": []
+    },
+    {
+      "user": "parte3-0033",
+      "entries": []
+    },
+    {
+      "user": "parte3-0034",
+      "entries": []
+    },
+    {
+      "user": "parte3-0035",
+      "entries": []
+    },
+    {
+      "user": "parte3-0036",
+      "entries": []
+    },
+    {
+      "user": "parte3-0037",
+      "entries": []
+    },
+    {
+      "user": "parte3-0038",
+      "entries": []
+    },
+    {
+      "user": "parte3-0039",
+      "entries": []
+    },
+    {
+      "user": "parte3-0040",
+      "entries": []
+    },
+    {
+      "user": "parte3-0041",
+      "entries": []
+    },
+    {
+      "user": "parte3-0042",
+      "entries": []
+    },
+    {
+      "user": "parte3-0043",
+      "entries": []
+    },
+    {
+      "user": "parte3-0044",
+      "entries": []
+    },
+    {
+      "user": "parte3-0045",
+      "entries": []
+    },
+    {
+      "user": "parte3-0046",
+      "entries": []
+    },
+    {
+      "user": "parte3-0047",
+      "entries": []
+    },
+    {
+      "user": "parte3-0048",
+      "entries": []
+    },
+    {
+      "user": "parte3-0049",
+      "entries": []
+    },
+    {
+      "user": "parte3-0050",
+      "entries": []
+    },
+    {
+      "user": "parte3-0051",
+      "entries": [
+        {
+          "bonus": 535,
+          "cid": "parte3-45d633090fd3-0051",
+          "ts": "2026-12-07T21:44:45.855913451Z"
+        }
+      ]
+    },
+    {
+      "user": "parte3-0052",
+      "entries": []
+    },
+    {
+      "user": "parte3-0053",
+      "entries": []
+    },
+    {
+      "user": "parte3-0054",
+      "entries": []
+    },
+    {
+      "user": "parte3-0055",
+      "entries": []
+    },
+    {
+      "user": "parte3-0056",
+      "entries": []
+    },
+    {
+      "user": "parte3-0057",
+      "entries": []
+    },
+    {
+      "user": "parte3-0058",
+      "entries": []
+    },
+    {
+      "user": "parte3-0059",
+      "entries": []
+    },
+    {
+      "user": "parte3-0060",
+      "entries": []
+    },
+    {
+      "user": "parte3-0061",
+      "entries": []
+    },
+    {
+      "user": "parte3-0062",
+      "entries": []
+    },
+    {
+      "user": "parte3-0063",
+      "entries": []
+    },
+    {
+      "user": "parte3-0064",
+      "entries": []
+    },
+    {
+      "user": "parte3-0065",
+      "entries": []
+    },
+    {
+      "user": "parte3-0066",
+      "entries": []
+    },
+    {
+      "user": "parte3-0067",
+      "entries": []
+    },
+    {
+      "user": "parte3-0068",
+      "entries": []
+    },
+    {
+      "user": "parte3-0069",
+      "entries": []
+    },
+    {
+      "user": "parte3-0070",
+      "entries": []
+    },
+    {
+      "user": "parte3-0071",
+      "entries": []
+    },
+    {
+      "user": "parte3-0072",
+      "entries": []
+    },
+    {
+      "user": "parte3-0073",
+      "entries": []
+    },
+    {
+      "user": "parte3-0074",
+      "entries": []
+    },
+    {
+      "user": "parte3-0075",
+      "entries": []
+    },
+    {
+      "user": "parte3-0076",
+      "entries": []
+    },
+    {
+      "user": "parte3-0077",
+      "entries": []
+    },
+    {
+      "user": "parte3-0078",
+      "entries": [
+        {
+          "bonus": 559,
+          "cid": "parte3-45d633090fd3-0078",
+          "ts": "2026-12-07T21:45:08.670692008Z"
+        }
+      ]
+    },
+    {
+      "user": "parte3-0079",
+      "entries": []
+    },
+    {
+      "user": "parte3-0080",
+      "entries": []
+    },
+    {
+      "user": "parte3-0081",
+      "entries": []
+    },
+    {
+      "user": "parte3-0082",
+      "entries": []
+    },
+    {
+      "user": "parte3-0083",
+      "entries": []
+    },
+    {
+      "user": "parte3-0084",
+      "entries": []
+    },
+    {
+      "user": "parte3-0085",
+      "entries": []
+    },
+    {
+      "user": "parte3-0086",
+      "entries": []
+    },
+    {
+      "user": "parte3-0087",
+      "entries": [
+        {
+          "bonus": 510,
+          "cid": "parte3-45d633090fd3-0087",
+          "ts": "2026-12-07T21:45:14.935595878Z"
+        }
+      ]
+    },
+    {
+      "user": "parte3-0088",
+      "entries": []
+    },
+    {
+      "user": "parte3-0089",
+      "entries": []
+    },
+    {
+      "user": "parte3-0090",
+      "entries": []
+    },
+    {
+      "user": "parte3-0091",
+      "entries": []
+    },
+    {
+      "user": "parte3-0092",
+      "entries": []
+    },
+    {
+      "user": "parte3-0093",
+      "entries": []
+    },
+    {
+      "user": "parte3-0094",
+      "entries": []
+    },
+    {
+      "user": "parte3-0095",
+      "entries": []
+    },
+    {
+      "user": "parte3-0096",
+      "entries": []
+    },
+    {
+      "user": "parte3-0097",
+      "entries": []
+    },
+    {
+      "user": "parte3-0098",
+      "entries": []
+    },
+    {
+      "user": "parte3-0099",
+      "entries": []
+    },
+    {
+      "user": "parte3-0100",
+      "entries": []
+    },
+    {
+      "user": "parte3-0101",
+      "entries": []
+    },
+    {
+      "user": "parte3-0102",
+      "entries": []
+    },
+    {
+      "user": "parte3-0103",
+      "entries": [
+        {
+          "bonus": 424,
+          "cid": "parte3-45d633090fd3-0103",
+          "ts": "2026-12-07T21:45:27.520284540Z"
+        }
+      ]
+    },
+    {
+      "user": "parte3-0104",
+      "entries": []
+    },
+    {
+      "user": "parte3-0105",
+      "entries": []
+    },
+    {
+      "user": "parte3-0106",
+      "entries": []
+    },
+    {
+      "user": "parte3-0107",
+      "entries": []
+    },
+    {
+      "user": "parte3-0108",
+      "entries": []
+    },
+    {
+      "user": "parte3-0109",
+      "entries": []
+    },
+    {
+      "user": "parte3-0110",
+      "entries": []
+    },
+    {
+      "user": "parte3-0111",
+      "entries": []
+    },
+    {
+      "user": "parte3-0112",
+      "entries": []
+    },
+    {
+      "user": "parte3-0113",
+      "entries": []
+    },
+    {
+      "user": "parte3-0114",
+      "entries": []
+    },
+    {
+      "user": "parte3-0115",
+      "entries": []
+    },
+    {
+      "user": "parte3-0116",
+      "entries": []
+    },
+    {
+      "user": "parte3-0117",
+      "entries": []
+    },
+    {
+      "user": "parte3-0118",
+      "entries": []
+    },
+    {
+      "user": "parte3-0119",
+      "entries": []
+    },
+    {
+      "user": "parte3-0120",
+      "entries": []
+    }
+  ],
+  "estoque": [
+    {
+      "flight": "IMD100",
+      "day": "2026-12-01",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD100",
+      "day": "2026-12-02",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD100",
+      "day": "2026-12-03",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD100",
+      "day": "2026-12-04",
+      "restantes": 16,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD100",
+      "day": "2026-12-05",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD100",
+      "day": "2026-12-06",
+      "restantes": 15,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD100",
+      "day": "2026-12-07",
+      "restantes": 15,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD200",
+      "day": "2026-12-01",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD200",
+      "day": "2026-12-02",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD200",
+      "day": "2026-12-03",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD200",
+      "day": "2026-12-04",
+      "restantes": 16,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD200",
+      "day": "2026-12-05",
+      "restantes": 15,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD200",
+      "day": "2026-12-06",
+      "restantes": 15,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD200",
+      "day": "2026-12-07",
+      "restantes": 16,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD300",
+      "day": "2026-12-01",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD300",
+      "day": "2026-12-02",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD300",
+      "day": "2026-12-03",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD300",
+      "day": "2026-12-04",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD300",
+      "day": "2026-12-05",
+      "restantes": 14,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD300",
+      "day": "2026-12-06",
+      "restantes": 15,
+      "inicial": 20
+    },
+    {
+      "flight": "IMD300",
+      "day": "2026-12-07",
+      "restantes": 15,
+      "inicial": 20
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "compras_tentadas": 120,
+  "compras_concluidas_201": 5,
+  "respostas_por_codigo": {
+    "201": 5,
+    "500": 115
+  },
+  "tempo_ms": {
+    "medio": 3516.782,
+    "p95": 6031.355,
+    "maximo": 6052.348
+  },
+  "acima_de_5000_ms": 41,
+  "assentos_consumidos": 114,
+  "vendas_registradas": 5,
+  "vendas_invalidas": 0,
+  "ids_das_vendas_invalidas": [],
+  "assentos_consumidos_sem_registro": 109,
+  "bonus_devidos_por_assento_consumido": 114,
+  "confirmacoes_201_enviadas_pelo_airlineshub": 55,
+  "bonus_creditados": 6,
+  "pontos_creditados": 3007,
+  "faixa_cambio": [
+    "5.00",
+    "6.00"
+  ]
+}

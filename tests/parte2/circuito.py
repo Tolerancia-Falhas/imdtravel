@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import time
+from http.client import HTTPConnection
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,7 +13,8 @@ FAST_S = 1.0
 PROJECT = f"imdtravel-circuito-{uuid4().hex[:8]}"
 FLIGHT = "IMD200"
 DAY = "2026-12-05"
-OPEN_SEC = 5
+PURCHASE_CIRCUIT_OPEN_S = 15  # Janela da integração para fazer três compras de prova sem sondar antes da hora.
+BONUS_CIRCUIT_OPEN_S = 5
 OBSERVE_S = 20
 FAULT_DEFAULTS = {
     f"FAULT_{endpoint}_{parameter}": "0"
@@ -30,7 +32,7 @@ BASE_ENV = {
     "BONUS_TIMEOUT_MS": "1000",
     "BONUS_RETRY_INTERVAL_SEC": "2",
     "CIRCUIT_FAILURE_THRESHOLD": "3",
-    "CIRCUIT_OPEN_SEC": str(OPEN_SEC),
+    "CIRCUIT_OPEN_SEC": str(BONUS_CIRCUIT_OPEN_S),
     "CATALOG_FLIGHTS": "IMD100,IMD200,IMD300",
     "CATALOG_START_DATE": "2026-12-01",
     "CATALOG_DAYS": "7",
@@ -58,30 +60,46 @@ def exec_curl(service, url, max_time="5"):
     )
 
 
-def buy_ticket(cid, user):
-    output = compose(
-        "exec", "-T", "imdtravel", "curl", "--silent", "--show-error", "--max-time", "8",
-        "--write-out", "\n%{http_code} %{time_total}\n",
-        "--header", "Content-Type: application/json",
-        "--header", f"X-Correlation-Id: {cid}",
-        "--data", json.dumps({"flight": FLIGHT, "day": DAY, "user": user}),
-        "http://127.0.0.1:8080/buyTicket",
-        capture=True,
-    )
-    body, metrics = output.rstrip().rsplit("\n", 1)
-    raw_status, raw_seconds = metrics.split()
-    code, seconds = int(raw_status), float(raw_seconds)
+def buy_ticket(address, cid, user):
+    connection = HTTPConnection(address, timeout=8)
+    started_at = time.monotonic()
+    try:
+        connection.request(
+            "POST", "/buyTicket",
+            body=json.dumps({"flight": FLIGHT, "day": DAY, "user": user}),
+            headers={"Content-Type": "application/json", "X-Correlation-Id": cid},
+        )
+        response = connection.getresponse()
+        body = response.read()
+        seconds = time.monotonic() - started_at
+    finally:
+        connection.close()
     if not 0 < seconds <= LIMIT_S:
         raise AssertionError(f"{cid}: excedeu {LIMIT_S} s ({seconds:.3f} s)")
-    return code, seconds, json.loads(body)
+    return response.status, seconds, json.loads(body)
 
 
 def seats():
     return int(json.loads(exec_curl("airlineshub", f"http://127.0.0.1:8080/flight?flight={FLIGHT}&day={DAY}", "20"))["seatsAvailable"])
 
 
-def uptime():
-    return int(json.loads(exec_curl("imdtravel", "http://127.0.0.1:8080/health"))["uptimeS"])
+def imdtravel_run():
+    container_id = compose("ps", "-q", "imdtravel", capture=True).strip()
+    return subprocess.check_output(
+        ["docker", "inspect", "--format", "{{.Id}} {{.State.StartedAt}}", container_id],
+        cwd=ROOT,
+        encoding="utf-8",
+    ).strip()
+
+
+def start_scenario(faults, open_sec):
+    compose(
+        "up", "-d", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "90",
+        env_overrides={**faults, "CIRCUIT_OPEN_SEC": str(open_sec)},
+    )
+    address = compose("port", "imdtravel", "8080", capture=True).strip()
+    print(f"  janela de abertura do disjuntor neste teste: {open_sec} s", flush=True)
+    return address, imdtravel_run()
 
 
 def log_events(service):
@@ -111,18 +129,18 @@ def imdtravel_events(cid=None, event=None, operation=None):
     ]
 
 
-def circuit_story(operation):
-    for e in log_events("imdtravel"):
-        if e.get("operation") == operation and e.get("event") in ("circuit.opened", "circuit.half_open", "circuit.closed"):
+def circuit_story(events):
+    for e in events:
+        if e.get("event") in ("circuit.opened", "circuit.half_open", "circuit.closed"):
             extra = "  ".join(f"{k}={e[k]}" for k in ("previous", "failures", "reason", "openSec") if e.get(k) is not None)
             print(f"    {e['ts'][11:23]}  {e['event']}  cid={e.get('cid')}  {extra}", flush=True)
 
 
-def purchases(prefix, user, count, operation, threshold=3):
+def purchases(address, prefix, user, count, operation, threshold=3):
     made = []
     for i in range(1, count + 1):
         cid = f"{prefix}-{i}-{uuid4().hex[:6]}"
-        made.append((cid, *buy_ticket(cid, user)))
+        made.append((cid, *buy_ticket(address, cid, user)))
     if operation == "fidelity.bonus":
         rejected_cids = {e.get("cid") for e in imdtravel_events(event="bonus.pending") if e.get("reason") == "circuit-open"}
     else:
@@ -151,38 +169,42 @@ def purchases(prefix, user, count, operation, threshold=3):
     return results
 
 
-def recover_and_buy(service, prefix, user, operation, start_uptime, started_at):
+def recover_and_buy(address, service, prefix, user, operation, initial_run, open_sec):
+    ready_at = time.monotonic() + open_sec
     compose("up", "-d", "--no-deps", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "90", service)
-    print(f"  {service} recriado sem falha, IMDTravel não foi reiniciado", flush=True)
-    time.sleep(OPEN_SEC + 1)
+    # O worker pode reabrir o disjuntor enquanto o Fidelity sobe.
+    if service == "fidelity":
+        ready_at = time.monotonic() + open_sec
+    time.sleep(max(0, ready_at - time.monotonic()))
     cid = f"{prefix}-volta-{uuid4().hex[:6]}"
-    code, seconds, body = buy_ticket(cid, user)
+    code, seconds, body = buy_ticket(address, cid, user)
     print(f"  compra após a volta: HTTP {code} em {seconds:.3f} s  degraded={body.get('degraded')}  degradations={body.get('degradations')}", flush=True)
     if code != 201:
         raise AssertionError(f"esperava 201 depois da recuperação, obtido {code} {body}")
-    closed = [e for e in imdtravel_events(event="circuit.closed", operation=operation)]
-    if not closed:
-        raise AssertionError(f"faltou circuit.closed para {operation}")
-    current = uptime()
-    elapsed = time.monotonic() - started_at
-    print(f"  uptimeS do IMDTravel: {start_uptime} -> {current} ({elapsed:.0f} s de teste)", flush=True)
-    if current < start_uptime + elapsed - 2:
+    if imdtravel_run() != initial_run:
         raise AssertionError("o IMDTravel foi reiniciado durante o teste")
+    print(f"  {service} recriado sem falha, IMDTravel não foi reiniciado", flush=True)
     print(f"  transições do disjuntor {operation}:", flush=True)
-    circuit_story(operation)
-    return cid
+    events = imdtravel_events(operation=operation)
+    circuit_story(events)
+    probe_cid = None
+    for event in events:
+        if event["event"] == "circuit.half_open":
+            probe_cid = event.get("cid")
+        if event["event"] == "circuit.closed" and probe_cid and event.get("cid") == probe_cid:
+            if probe_cid == cid or service == "fidelity":
+                return
+    raise AssertionError(f"faltou uma sondagem bem-sucedida para {operation}")
 
 
 def scenario_sell_omission():
     print("\n== Omissão persistente no POST /sell (p=1, 5 s) ==", flush=True)
-    compose(
-        "up", "-d", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "90",
-        env_overrides={"FAULT_SELL_P": "1", "FAULT_SELL_TTL_SEC": "5"},
+    address, initial_run = start_scenario(
+        {"FAULT_SELL_P": "1", "FAULT_SELL_TTL_SEC": "5"}, PURCHASE_CIRCUIT_OPEN_S,
     )
-    started_at, start_uptime = time.monotonic(), uptime()
     user = f"circuito-sell-{uuid4().hex[:6]}"
     seats_before = seats()
-    results = purchases("circuito-sell", user, 6, "airlineshub.sell")
+    results = purchases(address, "circuito-sell", user, 6, "airlineshub.sell")
     sent = len(imdtravel_events(event="airlineshub.sell"))
     hub_received = received("airlineshub", "/sell")
     consumed = seats_before - seats()
@@ -195,53 +217,51 @@ def scenario_sell_omission():
         raise AssertionError("depois de 3 omissões nenhuma outra venda deveria chegar ao AirlinesHub")
     if any(r[1] != 500 or r[3].get("error") != "sell-unavailable" for r in results[3:]):
         raise AssertionError("com o disjuntor aberto a compra deveria responder 500 sell-unavailable")
-    recover_and_buy("airlineshub", "circuito-sell", user, "airlineshub.sell", start_uptime, started_at)
+    recover_and_buy(address, "airlineshub", "circuito-sell", user, "airlineshub.sell", initial_run, PURCHASE_CIRCUIT_OPEN_S)
     print("  OK: 3 omissões, depois respostas rápidas sem consumir assento e volta sozinho", flush=True)
 
 
 def scenario_convert_wrong():
     print("\n== Resposta errada persistente no GET /convert (p=1), sem taxa em cache ==", flush=True)
-    compose(
-        "up", "-d", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "90",
-        env_overrides={"FAULT_CONVERT_P": "1", "FAULT_CONVERT_TTL_SEC": "0"},
+    address, initial_run = start_scenario(
+        {"FAULT_CONVERT_P": "1", "FAULT_CONVERT_TTL_SEC": "0"}, PURCHASE_CIRCUIT_OPEN_S,
     )
-    started_at, start_uptime = time.monotonic(), uptime()
     user = f"circuito-cambio-{uuid4().hex[:6]}"
-    results = purchases("circuito-cambio", user, 6, "exchange.convert")
+    results = purchases(address, "circuito-cambio", user, 6, "exchange.convert")
     exchange_received = received("exchange", "/convert")
     print(f"  GET /convert recebidos pelo Exchange: {exchange_received} para {len(results)} compras", flush=True)
     if exchange_received != 3:
         raise AssertionError("depois de 3 taxas inválidas o Exchange não deveria receber novas chamadas")
-    recover_and_buy("exchange", "circuito-cambio", user, "exchange.convert", start_uptime, started_at)
+    recover_and_buy(address, "exchange", "circuito-cambio", user, "exchange.convert", initial_run, PURCHASE_CIRCUIT_OPEN_S)
     print("  OK: o Exchange deixou de ser chamado e a compra voltou sozinha", flush=True)
 
 
 def scenario_bonus_crash():
     print("\n== Crash persistente no Fidelity (p=1, 60 s) ==", flush=True)
-    compose(
-        "up", "-d", "--no-build", "--force-recreate", "--wait", "--wait-timeout", "90",
-        env_overrides={"FAULT_BONUS_P": "1", "FAULT_BONUS_TTL_SEC": "60"},
+    address, initial_run = start_scenario(
+        {"FAULT_BONUS_P": "1", "FAULT_BONUS_TTL_SEC": "60"}, BONUS_CIRCUIT_OPEN_S,
     )
-    started_at, start_uptime = time.monotonic(), uptime()
     user = f"circuito-bonus-{uuid4().hex[:6]}"
-    results = purchases("circuito-bonus", user, 6, "fidelity.bonus")
+    results = purchases(address, "circuito-bonus", user, 6, "fidelity.bonus")
     if any(r[1] != 201 or "bonus-pending" not in r[3].get("degradations", []) for r in results):
         raise AssertionError("todas as compras deveriam responder 201 com bonus-pending")
     cids = [r[0] for r in results]
 
+    observation_started = time.monotonic()
     calls_before = len([e for e in log_events("imdtravel") if e.get("event") in ("fidelity.bonus", "fidelity.points")])
     time.sleep(OBSERVE_S)
     calls_after = len([e for e in log_events("imdtravel") if e.get("event") in ("fidelity.bonus", "fidelity.points")])
+    observed_at_most = time.monotonic() - observation_started
     worker_calls = calls_after - calls_before
     print(
         f"  chamadas do worker ao Fidelity em {OBSERVE_S} s com 6 bônus pendentes: {worker_calls} "
         f"(sem disjuntor seriam cerca de {OBSERVE_S // 2})",
         flush=True,
     )
-    if worker_calls > OBSERVE_S // OPEN_SEC + 1:
+    if worker_calls > observed_at_most // BONUS_CIRCUIT_OPEN_S + 1:
         raise AssertionError("o worker deveria tentar no máximo uma vez a cada CIRCUIT_OPEN_SEC")
 
-    recover_and_buy("fidelity", "circuito-bonus", user, "fidelity.bonus", start_uptime, started_at)
+    recover_and_buy(address, "fidelity", "circuito-bonus", user, "fidelity.bonus", initial_run, BONUS_CIRCUIT_OPEN_S)
     deadline = time.monotonic() + 30
     counts = {}
     while time.monotonic() < deadline:

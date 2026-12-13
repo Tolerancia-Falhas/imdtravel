@@ -196,9 +196,17 @@ Os testes de integração usam as imagens `:parte2` e ligam as falhas pelas vari
 | `python tests/parte2/bonus.py` | P5 | Com o Fidelity fora, a compra dá `201` com `bonus-pending`, o bônus continua pendente depois de reiniciar o IMDTravel e é creditado uma vez quando o Fidelity volta. Com o Fidelity pausado, a tentativa sem resposta é conferida e creditada uma vez. | [bonus.txt](tests/parte2/bonus.txt) |
 | `python tests/parte2/circuito.py` | P7 | Omissão, taxa inválida e Fidelity fora por bastante tempo. Depois de 3 falhas as respostas ficam rápidas, a dependência recebe menos chamadas e tudo volta ao normal sem reiniciar. | [circuito.txt](tests/parte2/circuito.txt) |
 
+O teste do P7 usa uma janela de abertura de 15 s nos cenários de venda e câmbio para medir as recusas rápidas antes da próxima sondagem. No cenário do Fidelity, a janela é de 5 s para observar as tentativas do worker durante a falha. Essas configurações valem para o projeto Docker Compose criado pelo teste.
+
 Também rodamos de novo o teste da Parte 1, com o sistema no ar: `bash ./testes.sh --com-falhas` ([saída](tests/parte2/regressao-parte1.txt)). As duas verificações da seção 7 falham, e isso já era esperado. Elas conferem o comportamento da BASELINE quando o Fidelity está fora (`500` sem venda gravada), e agora a compra responde `201` e grava a venda, por causa da P5.
 
 Os cinco cenários do `cenario.sh`, com os mesmos parâmetros usados na BASELINE, estão em [tests/parte2/depois/README.md](tests/parte2/depois/README.md), junto com os comandos para repetir.
+
+## Parte 3
+
+O [guia de execução](evidencias/README.md) descreve como testar a [BASELINE](evidencias/baseline/README.md#reprodução) e a [FAULT-TOLERANT](evidencias/fault-tolerant/README.md#reprodução). Cada versão recebeu os mesmos 120 pedidos, com até quatro compras simultâneas e as [quatro falhas ativas](evidencias/falhas-juntas.json).
+
+O [relatório técnico em PDF](evidencias/relatorio-parte3.pdf) apresenta a [comparação das execuções de 7 de dezembro](evidencias/comparacao.md). A [demonstração de 13 de dezembro](evidencias/README.md#demonstração-gravada) repetiu o experimento com os mesmos parâmetros. As contagens variam porque os serviços sorteiam as falhas a cada execução.
 
 ## Catálogo
 

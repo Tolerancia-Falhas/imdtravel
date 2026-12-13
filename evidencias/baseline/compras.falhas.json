@@ -1,0 +1,156 @@
+{
+  "execucao": {
+    "tipo": "execucao",
+    "id": "45d633090fd3",
+    "versao": "BASELINE",
+    "url": "http://127.0.0.1:32801",
+    "compras": 120,
+    "concorrencia": 4,
+    "timeout_s": 30.0,
+    "catalogo": {
+      "voos": [
+        "IMD100",
+        "IMD200",
+        "IMD300"
+      ],
+      "inicio": "2026-12-01",
+      "dias": 7,
+      "assentos": 20
+    },
+    "falhas": {
+      "FAULT_FLIGHT_P": "0.35",
+      "FAULT_FLIGHT_TTL_SEC": "2",
+      "FAULT_SELL_P": "0.25",
+      "FAULT_SELL_TTL_SEC": "4",
+      "FAULT_CONVERT_P": "0.25",
+      "FAULT_CONVERT_TTL_SEC": "0",
+      "FAULT_BONUS_P": "0.35",
+      "FAULT_BONUS_TTL_SEC": "5"
+    }
+  },
+  "compras_afetadas_por_falha": {
+    "tempo": 91,
+    "resposta": 31,
+    "omissao": 59,
+    "crash": 10
+  },
+  "janelas_de_crash": 10,
+  "amostras": {
+    "tempo": [
+      {
+        "ts": "2026-12-07T21:43:51.820Z",
+        "svc": "airlineshub",
+        "cid": "parte3-45d633090fd3-0002",
+        "event": "falha.aplicada",
+        "ms": 1999,
+        "level": "INFO",
+        "logger": "br.ufrn.imdtravel.common.falhas.InjecaoFalhas",
+        "msg": "falha tempo aplicada em /flight",
+        "endpoint": "/flight",
+        "tipo": "tempo",
+        "disparou": true,
+        "fimJanela": "2026-12-07T21:43:53.819Z"
+      },
+      {
+        "ts": "2026-12-07T21:43:51.820Z",
+        "svc": "airlineshub",
+        "cid": "parte3-45d633090fd3-0001",
+        "event": "falha.aplicada",
+        "ms": 1999,
+        "level": "INFO",
+        "logger": "br.ufrn.imdtravel.common.falhas.InjecaoFalhas",
+        "msg": "falha tempo aplicada em /flight",
+        "endpoint": "/flight",
+        "tipo": "tempo",
+        "disparou": false,
+        "fimJanela": "2026-12-07T21:43:53.819Z"
+      }
+    ],
+    "resposta": [
+      {
+        "ts": "2026-12-07T21:43:51.870Z",
+        "svc": "exchange",
+        "cid": "parte3-45d633090fd3-0003",
+        "event": "falha.corrupcao",
+        "ms": null,
+        "level": "INFO",
+        "logger": "br.ufrn.imdtravel.exchange.CorrupcaoTaxa",
+        "msg": "rate 5.5116 trocado por \"NaN\" (nao_numerico)",
+        "variante": "nao_numerico",
+        "rateReal": 5.5116,
+        "rateEnviado": "\"NaN\""
+      },
+      {
+        "ts": "2026-12-07T21:43:53.829Z",
+        "svc": "exchange",
+        "cid": "parte3-45d633090fd3-0005",
+        "event": "falha.corrupcao",
+        "ms": null,
+        "level": "INFO",
+        "logger": "br.ufrn.imdtravel.exchange.CorrupcaoTaxa",
+        "msg": "rate 5.5116 trocado por -5.5116 (negativo)",
+        "variante": "negativo",
+        "rateReal": 5.5116,
+        "rateEnviado": "-5.5116"
+      }
+    ],
+    "omissao": [
+      {
+        "ts": "2026-12-07T21:43:57.835Z",
+        "svc": "airlineshub",
+        "cid": "parte3-45d633090fd3-0005",
+        "event": "resposta.omitida",
+        "ms": 4000,
+        "level": "INFO",
+        "logger": "br.ufrn.imdtravel.common.log.Correlacao",
+        "msg": "POST /sell sem resposta: conexão fechada depois de 4000 ms",
+        "method": "POST",
+        "path": "/sell",
+        "statusOmitido": 201
+      },
+      {
+        "ts": "2026-12-07T21:43:57.835Z",
+        "svc": "airlineshub",
+        "cid": "parte3-45d633090fd3-0007",
+        "event": "resposta.omitida",
+        "ms": 1630,
+        "level": "INFO",
+        "logger": "br.ufrn.imdtravel.common.log.Correlacao",
+        "msg": "POST /sell sem resposta: conexão fechada depois de 1630 ms",
+        "method": "POST",
+        "path": "/sell",
+        "statusOmitido": 201
+      }
+    ],
+    "crash": [
+      {
+        "ts": "2026-12-07T21:43:54.175Z",
+        "svc": "fidelity",
+        "cid": "parte3-45d633090fd3-0004",
+        "event": "falha.aplicada",
+        "ms": 0,
+        "level": "INFO",
+        "logger": "br.ufrn.imdtravel.common.falhas.InjecaoFalhas",
+        "msg": "falha crash aplicada em /bonus",
+        "endpoint": "/bonus",
+        "tipo": "crash",
+        "disparou": true,
+        "fimJanela": "2026-12-07T21:43:59.175Z"
+      },
+      {
+        "ts": "2026-12-07T21:44:06.365Z",
+        "svc": "fidelity",
+        "cid": "parte3-45d633090fd3-0016",
+        "event": "falha.aplicada",
+        "ms": 0,
+        "level": "INFO",
+        "logger": "br.ufrn.imdtravel.common.falhas.InjecaoFalhas",
+        "msg": "falha crash aplicada em /bonus",
+        "endpoint": "/bonus",
+        "tipo": "crash",
+        "disparou": true,
+        "fimJanela": "2026-12-07T21:44:11.365Z"
+      }
+    ]
+  }
+}

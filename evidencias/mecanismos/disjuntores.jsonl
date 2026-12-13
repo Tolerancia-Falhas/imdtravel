@@ -1,0 +1,6 @@
+{"ts":"2026-12-07T21:50:42.708Z","svc":"imdtravel","cid":"parte3-7c136ad8b488-0007","event":"circuit.opened","ms":0,"operation":"airlineshub.sell","previous":"closed","failures":3,"reason":"sell-timeout","openSec":5.0}
+{"ts":"2026-12-07T21:50:42.738Z","svc":"imdtravel","cid":"parte3-7c136ad8b488-0011","event":"circuit.rejected","ms":0,"operation":"airlineshub.sell","state":"open","retryInMs":4970}
+{"ts":"2026-12-07T21:51:01.423Z","svc":"imdtravel","cid":"parte3-7c136ad8b488-0003","event":"circuit.opened","ms":0,"operation":"fidelity.bonus","previous":"closed","failures":3,"reason":"ConnectError","openSec":5.0}
+{"ts":"2026-12-07T21:51:03.424Z","svc":"imdtravel","cid":"parte3-7c136ad8b488-0003","event":"circuit.rejected","ms":0,"operation":"fidelity.bonus","state":"open","retryInMs":2999}
+{"ts":"2026-12-07T21:51:07.426Z","svc":"imdtravel","cid":"parte3-7c136ad8b488-0003","event":"circuit.half_open","ms":0,"operation":"fidelity.bonus","openedForMs":6003}
+{"ts":"2026-12-07T21:51:07.431Z","svc":"imdtravel","cid":"parte3-7c136ad8b488-0003","event":"circuit.closed","ms":0,"operation":"fidelity.bonus","previous":"half_open","probe":true}
