@@ -1,5 +1,11 @@
 # IMDTravel
 
+## Entrega final
+
+**[Assistir à apresentação no YouTube](https://www.youtube.com/watch?v=cNSD7N4E2oI)** · **[Abrir o Relatório Final (PDF)](Relat%C3%B3rio%20Final.pdf)**
+
+[Evidências da demonstração](evidencias/README.md#demonstração-gravada) · [Links da entrega](Apresentacao.md)
+
 Este é o IMDTravel, o serviço de compra de passagens que desenvolvemos no projeto da disciplina de Tolerância a Falhas (DIMAp/UFRN). A versão da Parte 1 está na tag `BASELINE` e a da Parte 2 na tag `FAULT-TOLERANT`.
 
 Para cada pedido de compra, o IMDTravel faz quatro chamadas, sempre na mesma ordem: consulta o voo no AirlinesHub (`GET /flight`), busca a taxa do dólar no Exchange (`GET /convert`), vende o assento no AirlinesHub (`POST /sell`) e credita os pontos no Fidelity (`POST /bonus`). Nós implementamos só o IMDTravel. Os outros três serviços são as imagens Docker fornecidas pelo professor.
@@ -206,7 +212,7 @@ Os cinco cenários do `cenario.sh`, com os mesmos parâmetros usados na BASELINE
 
 O [guia de execução](evidencias/README.md) descreve como testar a [BASELINE](evidencias/baseline/README.md#reprodução) e a [FAULT-TOLERANT](evidencias/fault-tolerant/README.md#reprodução). Cada versão recebeu os mesmos 120 pedidos, com até quatro compras simultâneas e as [quatro falhas ativas](evidencias/falhas-juntas.json).
 
-O [relatório técnico em PDF](evidencias/relatorio-parte3.pdf) apresenta a [comparação das execuções de 7 de dezembro](evidencias/comparacao.md). A [demonstração de 13 de dezembro](evidencias/README.md#demonstração-gravada) repetiu o experimento com os mesmos parâmetros. As contagens variam porque os serviços sorteiam as falhas a cada execução.
+O [relatório técnico em PDF](Relat%C3%B3rio%20Final.pdf) apresenta a [comparação das execuções de 7 de dezembro](evidencias/comparacao.md). A [demonstração de 13 de dezembro](evidencias/README.md#demonstração-gravada) repetiu o experimento com os mesmos parâmetros. As contagens variam porque os serviços sorteiam as falhas a cada execução.
 
 ## Catálogo
 

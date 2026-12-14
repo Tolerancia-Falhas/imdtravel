@@ -68,11 +68,11 @@ As execuções da [BASELINE](baseline/README.md) e da [FAULT-TOLERANT](fault-tol
 
 A [comparação das métricas](comparacao.md) reúne os resultados das duas tags. Os [trechos de log por mecanismo](mecanismos/README.md) apontam os IDs de correlação e os trechos do IMDTravel que explicam os eventos.
 
-O [relatório técnico da Parte 3 em PDF](relatorio-parte3.pdf) apresenta o experimento, as métricas e as evidências que ligam cada mecanismo ao código.
+O [relatório técnico da Parte 3 em PDF](../Relat%C3%B3rio%20Final.pdf) apresenta o experimento, as métricas e as evidências que ligam cada mecanismo ao código.
 
 ## Demonstração gravada
 
-Em 13/12/2026, repetimos a sequência de 120 pedidos em cada versão, com concorrência 4 e o mesmo [perfil de falhas](falhas-juntas.json) da execução de 07/12/2026. Os arquivos abaixo correspondem aos resultados exibidos no vídeo.
+Em 13/12/2026, repetimos a sequência de 120 pedidos em cada versão, com concorrência 4 e o mesmo [perfil de falhas](falhas-juntas.json) da execução de 07/12/2026. Os arquivos abaixo correspondem aos resultados exibidos no [vídeo da apresentação](https://www.youtube.com/watch?v=cNSD7N4E2oI).
 
 | Versão | Pedidos e respostas | Estoque, vendas e pontos | Ocorrências de falha |
 |---|---|---|---|
